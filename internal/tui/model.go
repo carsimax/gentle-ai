@@ -653,6 +653,12 @@ type Model struct {
 	// values on ScreenClaudeSettings; Apply commits them, Esc discards them.
 	ClaudeSettingsPermission   model.ClaudePermissionMode
 	ClaudeSettingsOrchestrator model.ClaudeOrchestratorMode
+	// claudeSettingsSeed is the permission value the screen opened with; Apply
+	// sends a permission override only when the row differs from it.
+	claudeSettingsSeed model.ClaudePermissionMode
+	// claudePermissionsManaged records that the persisted install includes the
+	// permissions component, so an empty saved mode means super-yolo.
+	claudePermissionsManaged bool
 	// agentBuilderEngines is detected once in NewModel so View and optionCount
 	// never probe PATH per frame (#268).
 	agentBuilderEngines   []model.AgentID
@@ -956,7 +962,15 @@ func NewModel(detection system.DetectionResult, version string, installState ...
 		ClaudePermissionMode: s.ClaudePermissionMode,
 	}
 
+	claudePermissionsManaged := false
+	for _, component := range s.Components {
+		if component == model.ComponentPermission {
+			claudePermissionsManaged = true
+		}
+	}
+
 	return Model{
+		claudePermissionsManaged:     claudePermissionsManaged,
 		agentBuilderEngines:          detectAgentBuilderEngines(),
 		Screen:                       ScreenWelcome,
 		Version:                      version,
@@ -2173,7 +2187,14 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 		case 4:
 			m.setScreen(ScreenModelConfig)
 		case 5:
-			m.ClaudeSettingsPermission = screens.NormalizeClaudePermissionMode(m.Selection.ClaudePermissionMode)
+			m.ClaudeSettingsPermission = m.Selection.ClaudePermissionMode
+			if !m.ClaudeSettingsPermission.Valid() {
+				m.ClaudeSettingsPermission = ""
+				if m.claudePermissionsManaged {
+					m.ClaudeSettingsPermission = model.ClaudePermissionSuperYolo
+				}
+			}
+			m.claudeSettingsSeed = m.ClaudeSettingsPermission
 			m.ClaudeSettingsOrchestrator = screens.NormalizeClaudeOrchestratorMode(m.Selection.ClaudeOrchestratorMode)
 			m.setScreen(ScreenClaudeSettings)
 			return m, nil
@@ -2226,13 +2247,20 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 	case ScreenClaudeSettings:
 		switch m.Cursor {
 		case screens.ClaudeSettingsRowPermission:
-			m.ClaudeSettingsPermission = screens.NextClaudePermissionMode(m.ClaudeSettingsPermission)
+			m.ClaudeSettingsPermission = screens.NextClaudePermissionMode(m.ClaudeSettingsPermission, !m.claudePermissionsManaged)
 		case screens.ClaudeSettingsRowOrchestrator:
 			m.ClaudeSettingsOrchestrator = screens.NextClaudeOrchestratorMode(m.ClaudeSettingsOrchestrator)
 		case screens.ClaudeSettingsRowApply:
-			permission := screens.NormalizeClaudePermissionMode(m.ClaudeSettingsPermission)
+			// Only an actual change of the permission row is explicit; an
+			// untouched row must not rewrite Claude's permission settings.
+			var permission model.ClaudePermissionMode
+			if m.ClaudeSettingsPermission != m.claudeSettingsSeed {
+				permission = m.ClaudeSettingsPermission
+			}
 			orchestrator := screens.NormalizeClaudeOrchestratorMode(m.ClaudeSettingsOrchestrator)
-			m.Selection.ClaudePermissionMode = permission
+			if permission != "" {
+				m.Selection.ClaudePermissionMode = permission
+			}
 			m.Selection.ClaudeOrchestratorMode = orchestrator
 			m.PendingSyncOverrides = &model.SyncOverrides{
 				TargetAgents:           []model.AgentID{model.AgentClaudeCode},

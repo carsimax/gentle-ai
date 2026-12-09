@@ -87,8 +87,54 @@ func TestWelcomeExistingEntriesStillRoute(t *testing.T) {
 	}
 }
 
-func TestClaudeSettingsSeedsDefaults(t *testing.T) {
+var withPermissions = []model.ComponentID{model.ComponentPermission}
+
+func TestClaudeSettingsSeedsNotManagedWithoutPermissionsComponent(t *testing.T) {
 	m := claudeSettingsFromWelcome(t, state.InstallState{})
+	view := m.View()
+	for _, want := range []string{"Permission mode: not managed (Claude asks for permissions)", "Orchestrator mode: organic"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("view missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestClaudeSettingsOrchestratorOnlyWithoutPermissionsSendsNoPermissionMode(t *testing.T) {
+	m := claudeSettingsFromWelcome(t, state.InstallState{})
+	m = enterAt(m, screens.ClaudeSettingsRowOrchestrator)
+	m = enterAt(m, screens.ClaudeSettingsRowApply)
+	if m.PendingSyncOverrides == nil || m.PendingSyncOverrides.ClaudePermissionMode != "" ||
+		m.PendingSyncOverrides.ClaudeOrchestratorMode != model.ClaudeOrchestratorFullDelegation {
+		t.Fatalf("overrides = %+v", m.PendingSyncOverrides)
+	}
+}
+
+func TestClaudeSettingsOrchestratorOnlyForSuperYoloUserSendsNoPermissionMode(t *testing.T) {
+	m := claudeSettingsFromWelcome(t, state.InstallState{Components: withPermissions})
+	m = enterAt(m, screens.ClaudeSettingsRowOrchestrator)
+	m = enterAt(m, screens.ClaudeSettingsRowApply)
+	if m.PendingSyncOverrides == nil || m.PendingSyncOverrides.ClaudePermissionMode != "" {
+		t.Fatalf("overrides = %+v", m.PendingSyncOverrides)
+	}
+}
+
+func TestClaudeSettingsUnmanagedCyclesThroughAllModesAndBack(t *testing.T) {
+	m := claudeSettingsFromWelcome(t, state.InstallState{})
+	want := []model.ClaudePermissionMode{model.ClaudePermissionYolo, model.ClaudePermissionSuperYolo, model.ClaudePermissionChuckNorris, ""}
+	for i, mode := range want {
+		m = enterAt(m, screens.ClaudeSettingsRowPermission)
+		if m.ClaudeSettingsPermission != mode {
+			t.Fatalf("step %d: mode = %q, want %q", i, m.ClaudeSettingsPermission, mode)
+		}
+	}
+	m = enterAt(m, screens.ClaudeSettingsRowApply)
+	if m.PendingSyncOverrides.ClaudePermissionMode != "" {
+		t.Fatalf("back on not managed sent %q", m.PendingSyncOverrides.ClaudePermissionMode)
+	}
+}
+
+func TestClaudeSettingsSeedsDefaults(t *testing.T) {
+	m := claudeSettingsFromWelcome(t, state.InstallState{Components: withPermissions})
 	view := m.View()
 	for _, want := range []string{"Permission mode: super-yolo", "Orchestrator mode: organic", "no prompts; private paths and catastrophic rm blocked (default)", "Apply"} {
 		if !strings.Contains(view, want) {
@@ -111,7 +157,7 @@ func TestClaudeSettingsSeedsFromState(t *testing.T) {
 }
 
 func TestClaudeSettingsCyclesPermissionMode(t *testing.T) {
-	m := claudeSettingsFromWelcome(t, state.InstallState{})
+	m := claudeSettingsFromWelcome(t, state.InstallState{Components: withPermissions})
 	want := []model.ClaudePermissionMode{model.ClaudePermissionChuckNorris, model.ClaudePermissionYolo, model.ClaudePermissionSuperYolo}
 	for i, mode := range want {
 		m = enterAt(m, screens.ClaudeSettingsRowPermission)
@@ -139,7 +185,7 @@ func TestClaudeSettingsCyclesOrchestratorMode(t *testing.T) {
 }
 
 func TestClaudeSettingsApplyQueuesClaudeOnlySync(t *testing.T) {
-	m := claudeSettingsFromWelcome(t, state.InstallState{})
+	m := claudeSettingsFromWelcome(t, state.InstallState{Components: withPermissions})
 	m = enterAt(m, screens.ClaudeSettingsRowPermission)   // chuck-norris
 	m = enterAt(m, screens.ClaudeSettingsRowOrchestrator) // full-delegation
 	m = enterAt(m, screens.ClaudeSettingsRowApply)
@@ -156,17 +202,8 @@ func TestClaudeSettingsApplyQueuesClaudeOnlySync(t *testing.T) {
 	}
 }
 
-func TestClaudeSettingsApplyWithoutChangesCarriesDefaults(t *testing.T) {
-	m := enterAt(claudeSettingsFromWelcome(t, state.InstallState{}), screens.ClaudeSettingsRowApply)
-	if m.PendingSyncOverrides == nil ||
-		m.PendingSyncOverrides.ClaudePermissionMode != model.ClaudePermissionSuperYolo ||
-		m.PendingSyncOverrides.ClaudeOrchestratorMode != model.ClaudeOrchestratorOrganic {
-		t.Fatalf("overrides = %+v", m.PendingSyncOverrides)
-	}
-}
-
 func TestClaudeSettingsEscReturnsWithoutChange(t *testing.T) {
-	m := claudeSettingsFromWelcome(t, state.InstallState{})
+	m := claudeSettingsFromWelcome(t, state.InstallState{Components: withPermissions})
 	m = enterAt(m, screens.ClaudeSettingsRowPermission)
 	m = enterAt(m, screens.ClaudeSettingsRowOrchestrator)
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})

@@ -52,8 +52,16 @@ func NormalizeClaudeOrchestratorMode(mode model.ClaudeOrchestratorMode) model.Cl
 }
 
 // NextClaudePermissionMode returns the mode after the given one, wrapping.
-func NextClaudePermissionMode(mode model.ClaudePermissionMode) model.ClaudePermissionMode {
+// The empty value means "not managed"; it is part of the cycle only when
+// allowUnmanaged is set (the permissions component is not installed).
+func NextClaudePermissionMode(mode model.ClaudePermissionMode, allowUnmanaged bool) model.ClaudePermissionMode {
+	if mode == "" {
+		return model.ClaudePermissionYolo
+	}
 	mode = NormalizeClaudePermissionMode(mode)
+	if mode == model.ClaudePermissionChuckNorris && allowUnmanaged {
+		return ""
+	}
 	for i, candidate := range ClaudePermissionModes {
 		if candidate == mode {
 			return ClaudePermissionModes[(i+1)%len(ClaudePermissionModes)]
@@ -72,6 +80,9 @@ func NextClaudeOrchestratorMode(mode model.ClaudeOrchestratorMode) model.ClaudeO
 
 // ClaudePermissionModeDescription returns the one-line description of a mode.
 func ClaudePermissionModeDescription(mode model.ClaudePermissionMode) string {
+	if mode == "" {
+		return "gentle-ai leaves Claude permissions alone; Claude asks for permissions"
+	}
 	switch NormalizeClaudePermissionMode(mode) {
 	case model.ClaudePermissionYolo:
 		return "bypass prompts; destructive commands ask, hard reset/force push denied"
@@ -92,7 +103,11 @@ func ClaudeOrchestratorModeDescription(mode model.ClaudeOrchestratorMode) string
 
 // RenderClaudeSettings renders the Claude Code settings screen.
 func RenderClaudeSettings(permission model.ClaudePermissionMode, orchestrator model.ClaudeOrchestratorMode, cursor int) string {
-	permission = NormalizeClaudePermissionMode(permission)
+	permissionLabel := "not managed (Claude asks for permissions)"
+	if permission != "" {
+		permission = NormalizeClaudePermissionMode(permission)
+		permissionLabel = string(permission)
+	}
 	orchestrator = NormalizeClaudeOrchestratorMode(orchestrator)
 
 	var b strings.Builder
@@ -102,7 +117,7 @@ func RenderClaudeSettings(permission model.ClaudePermissionMode, orchestrator mo
 	b.WriteString("\n\n")
 
 	rows := []string{
-		"Permission mode: " + string(permission),
+		"Permission mode: " + permissionLabel,
 		"Orchestrator mode: " + string(orchestrator),
 		"Apply",
 		"← Back",
@@ -111,7 +126,7 @@ func RenderClaudeSettings(permission model.ClaudePermissionMode, orchestrator mo
 	b.WriteString("\n")
 	switch cursor {
 	case ClaudeSettingsRowPermission:
-		b.WriteString(styles.SubtextStyle.Render(string(permission) + ": " + ClaudePermissionModeDescription(permission)))
+		b.WriteString(styles.SubtextStyle.Render(permissionLabel + ": " + ClaudePermissionModeDescription(permission)))
 	case ClaudeSettingsRowOrchestrator:
 		b.WriteString(styles.SubtextStyle.Render(string(orchestrator) + ": " + ClaudeOrchestratorModeDescription(orchestrator)))
 	}
