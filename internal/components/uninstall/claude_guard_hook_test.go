@@ -80,3 +80,37 @@ func TestFullAgentClaudeRemovesAbsolutePathGuardHook(t *testing.T) {
 		t.Fatalf("want every guard form removed and the user hook kept:\n%s", text)
 	}
 }
+
+func TestFullAgentClaudeKeepsNonGentleAIGuardLookalikes(t *testing.T) {
+	homeDir := t.TempDir()
+	svc, err := NewService(homeDir, t.TempDir(), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, _ := svc.registry.Get(model.AgentClaudeCode)
+	settingsPath := adapter.SettingsPath(homeDir)
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[` +
+		`{"type":"command","command":"/usr/bin/other claude-guard pre-tool-use"},` +
+		`{"type":"command","command":"gentle-ai claude-guard pre-tool-use"}]}]}}`
+	if err := os.WriteFile(settingsPath, []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	built, err := svc.buildPlan([]model.AgentID{adapter.Agent()}, withoutComponent(fullAgentRemovalComponents, model.ComponentSDD))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range built.operations {
+		if op.typeID == opRewriteFile && op.path == settingsPath {
+			if _, _, err := op.apply(op.path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	raw, _ := os.ReadFile(settingsPath)
+	if text := string(raw); !strings.Contains(text, "/usr/bin/other claude-guard") || strings.Contains(text, "gentle-ai claude-guard") {
+		t.Fatalf("want only the gentle-ai guard removed:\n%s", text)
+	}
+}

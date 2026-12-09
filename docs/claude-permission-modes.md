@@ -57,7 +57,7 @@ compound command wins over an ask.
 
 ## The hook's binary path
 
-When `gentle-ai sync` or `install` adds the `yolo` hook, it records the absolute path of the gentle-ai binary (the one found on `PATH`, else the running executable), quoted if it contains spaces. A bare name would silently stop guarding whenever the hook shell's `PATH` lacks gentle-ai. Running sync again replaces an older bare-name or other-path entry with exactly one entry for the current path. If you move or remove the binary, the guard is disabled silently, because Claude Code treats a failing hook as non-blocking; re-run `gentle-ai sync` after moving it. Hooks that were not installed through a gentle-ai path ending in `claude-guard pre-tool-use` are never touched.
+When `gentle-ai sync` or `install` adds the `yolo` hook, it records the absolute path of the gentle-ai binary (the one found on `PATH`, else the running executable), single-quoted for the shell when it contains anything beyond letters, digits and `_./+@%:,=-`. A bare name would silently stop guarding whenever the hook shell's `PATH` lacks gentle-ai. Running sync again replaces an older bare-name or other-path entry with exactly one entry for the current path. If you move or remove the binary, the guard is disabled silently, because Claude Code treats a failing hook as non-blocking; re-run `gentle-ai sync` after moving it. Only a command that is exactly `<gentle-ai binary> claude-guard pre-tool-use` is managed; wrappers such as `env` or `nice`, other binaries and extra arguments are treated as your own hooks and are never touched.
 
 ## Limits
 

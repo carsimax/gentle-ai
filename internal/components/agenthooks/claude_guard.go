@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/gentleman-programming/gentle-ai/v5/internal/agents"
@@ -29,8 +30,11 @@ var guardBinaryPath = func() string {
 			return abs
 		}
 	}
+	// Only record a name IsClaudeGuardCommand can recognize again later.
 	if exe, err := os.Executable(); err == nil {
-		return exe
+		if base := filepath.Base(exe); base == "gentle-ai" || base == "gentle-ai.exe" {
+			return exe
+		}
 	}
 	return ""
 }
@@ -41,16 +45,74 @@ func claudeGuardCommand() string {
 	if bin == "" {
 		return ClaudeGuardCommand
 	}
-	if strings.ContainsAny(bin, " \t") {
-		bin = `"` + bin + `"`
+	if !safeShellWord.MatchString(bin) {
+		bin = "'" + strings.ReplaceAll(bin, "'", `'\''`) + "'"
 	}
 	return bin + " " + claudeGuardCommandSuffix
 }
 
-// IsClaudeGuardCommand reports whether command is the yolo guard hook invoked
-// through any gentle-ai path (bare name, absolute, or quoted).
+var safeShellWord = regexp.MustCompile(`^[A-Za-z0-9_./+@%:,=-]+$`)
+
+// IsClaudeGuardCommand reports whether command is exactly
+// `<exe> claude-guard pre-tool-use` where <exe>, once unquoted (bare,
+// single-quoted or the older double-quoted form), is a gentle-ai binary.
+// Wrappers, other binaries and extra arguments never match, so user hooks
+// are left alone.
 func IsClaudeGuardCommand(command string) bool {
-	return strings.HasSuffix(command, " "+claudeGuardCommandSuffix)
+	exe, ok := strings.CutSuffix(command, " "+claudeGuardCommandSuffix)
+	if !ok {
+		return false
+	}
+	path, ok := unquoteShellWord(exe)
+	if !ok {
+		return false
+	}
+	base := path[strings.LastIndexAny(path, `/\`)+1:]
+	return base == "gentle-ai" || base == "gentle-ai.exe"
+}
+
+// unquoteShellWord decodes one POSIX shell word made of bare, single-quoted
+// and double-quoted parts. It reports false for anything that is not a
+// single word (unquoted whitespace or an unterminated quote).
+func unquoteShellWord(word string) (string, bool) {
+	var out strings.Builder
+	runes := []rune(word)
+	for i := 0; i < len(runes); i++ {
+		switch c := runes[i]; c {
+		case '\'':
+			end := i + 1
+			for end < len(runes) && runes[end] != '\'' {
+				end++
+			}
+			if end == len(runes) {
+				return "", false
+			}
+			out.WriteString(string(runes[i+1 : end]))
+			i = end
+		case '"':
+			i++
+			for ; i < len(runes) && runes[i] != '"'; i++ {
+				if runes[i] == '\\' && i+1 < len(runes) && strings.ContainsRune("\"\\$`", runes[i+1]) {
+					i++
+				}
+				out.WriteRune(runes[i])
+			}
+			if i == len(runes) {
+				return "", false
+			}
+		case '\\':
+			if i+1 == len(runes) {
+				return "", false
+			}
+			i++
+			out.WriteRune(runes[i])
+		case ' ', '\t':
+			return "", false
+		default:
+			out.WriteRune(c)
+		}
+	}
+	return out.String(), out.Len() > 0
 }
 
 // SetClaudeGuardHook adds (enabled) or removes (disabled) the yolo guard hook
