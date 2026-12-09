@@ -170,6 +170,12 @@ type InstallState struct {
 	// it off) serialize identically.
 	ClaudeOrchestratorMode model.ClaudeOrchestratorMode `json:"claude_orchestrator_mode,omitempty"`
 
+	// ClaudePermissionMode is the persisted Claude Code permission mode. Only
+	// the non-default yolo and chuck-norris values are stored: super-yolo is
+	// the empty value, so state files written before the mode existed (or with
+	// the default) serialize identically.
+	ClaudePermissionMode model.ClaudePermissionMode `json:"claude_permission_mode,omitempty"`
+
 	// LastSyncedAt records when this home directory last completed a
 	// successful sync. Nil for state files written before this field was added.
 	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
@@ -343,6 +349,7 @@ func MergeAgents(existing InstallState, newAgents []string) InstallState {
 		PiBackgroundIntent:           existing.PiBackgroundIntent,
 		PiBackgroundDefaultOnApplied: existing.PiBackgroundDefaultOnApplied,
 		ClaudeOrchestratorMode:       existing.ClaudeOrchestratorMode,
+		ClaudePermissionMode:         existing.ClaudePermissionMode,
 		LastSyncedAt:                 existing.LastSyncedAt,
 	}
 }
@@ -368,6 +375,18 @@ func (s *InstallState) RecordClaudeOrchestratorMode(mode model.ClaudeOrchestrato
 		s.ClaudeOrchestratorMode = mode
 	case model.ClaudeOrchestratorOrganic:
 		s.ClaudeOrchestratorMode = ""
+	}
+}
+
+// RecordClaudePermissionMode stores a resolved Claude permission mode.
+// Super-yolo is the default and is stored as empty; an empty mode (not chosen)
+// leaves the current value untouched.
+func (s *InstallState) RecordClaudePermissionMode(mode model.ClaudePermissionMode) {
+	switch mode {
+	case model.ClaudePermissionYolo, model.ClaudePermissionChuckNorris:
+		s.ClaudePermissionMode = mode
+	case model.ClaudePermissionSuperYolo:
+		s.ClaudePermissionMode = ""
 	}
 }
 

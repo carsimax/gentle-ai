@@ -223,6 +223,7 @@ func RunPreparedInstall(prepared PreparedInstall, detection system.DetectionResu
 	}
 	restoreCodexServiceTier(&input.Selection, persistedState)
 	restoreClaudeOrchestratorMode(&input.Selection, persistedState)
+	restoreClaudePermissionMode(&input.Selection, persistedState)
 	background, err := resolveOpenCodeBackgroundCLI(flags.OpenCodeBackgroundSubagentsSet, flags.OpenCodeBackgroundSubagents, persistedState)
 	if err != nil {
 		return InstallResult{}, err
@@ -378,6 +379,7 @@ func RunPreparedInstall(prepared PreparedInstall, detection system.DetectionResu
 		Persona:                     string(input.Selection.Persona),
 	}
 	newState.RecordClaudeOrchestratorMode(input.Selection.ClaudeOrchestratorMode)
+	newState.RecordClaudePermissionMode(input.Selection.ClaudePermissionMode)
 	newState.SetSelection(input.Selection)
 	if background.Persist != "" {
 		newState.BackgroundIntent = background.Persist
@@ -447,6 +449,7 @@ func mergeFullInstallState(existing, fresh state.InstallState) state.InstallStat
 	merged.ModelAssignments, merged.Persona = fresh.ModelAssignments, fresh.Persona
 	// The fresh mode is already resolved against the persisted one.
 	merged.ClaudeOrchestratorMode = fresh.ClaudeOrchestratorMode
+	merged.ClaudePermissionMode = fresh.ClaudePermissionMode
 	if fresh.BackgroundIntent != "" {
 		merged.BackgroundIntent = fresh.BackgroundIntent
 	}
@@ -479,6 +482,7 @@ func mergeExplicitAgentInstallState(homeDir string, newState state.InstallState,
 	merged := state.MergeAgents(existing, agentIDs)
 	// The fresh mode is already resolved against the persisted one.
 	merged.ClaudeOrchestratorMode = newState.ClaudeOrchestratorMode
+	merged.ClaudePermissionMode = newState.ClaudePermissionMode
 	if newState.ModelAssignments != nil {
 		merged.ModelAssignments = newState.ModelAssignments
 	}
@@ -3618,7 +3622,7 @@ func (s componentApplyStep) Run() error {
 			if adapter.Agent() == model.AgentOpenCode {
 				_, err = permissions.InjectAtPath(openCodeLoadedSettingsPath(s.homeDir, s.workspaceDir, adapter), adapter)
 			} else {
-				_, err = permissions.Inject(s.homeDir, adapter)
+				_, err = permissions.InjectWithMode(s.homeDir, adapter, s.selection.ClaudePermissionMode, persistedClaudePermissionMode(s.homeDir))
 			}
 			if err != nil {
 				return fmt.Errorf("inject permissions for %q: %w", adapter.Agent(), err)
@@ -5270,4 +5274,27 @@ func restoreClaudeOrchestratorMode(selection *model.Selection, persisted state.I
 	if persisted.ClaudeOrchestratorMode == model.ClaudeOrchestratorFullDelegation {
 		selection.ClaudeOrchestratorMode = persisted.ClaudeOrchestratorMode
 	}
+}
+
+// restoreClaudePermissionMode fills an unchosen Claude permission mode from
+// persisted state. An explicit choice always wins; the persisted value only
+// ever holds yolo or chuck-norris (super-yolo is stored empty).
+func restoreClaudePermissionMode(selection *model.Selection, persisted state.InstallState) {
+	if selection.ClaudePermissionMode != "" {
+		return
+	}
+	if persisted.ClaudePermissionMode.Valid() && persisted.ClaudePermissionMode != model.ClaudePermissionSuperYolo {
+		selection.ClaudePermissionMode = persisted.ClaudePermissionMode
+	}
+}
+
+// persistedClaudePermissionMode reads the permission mode saved before the
+// current run, so the permissions injector can detect a chuck-norris exit.
+// Missing or unreadable state means no previous mode.
+func persistedClaudePermissionMode(homeDir string) model.ClaudePermissionMode {
+	persisted, err := state.Read(homeDir)
+	if err != nil {
+		return ""
+	}
+	return persisted.ClaudePermissionMode
 }

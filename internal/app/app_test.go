@@ -2991,3 +2991,51 @@ func TestTuiExecuteExplicitClaudeWorkflowModeWinsAndPersists(t *testing.T) {
 		t.Fatal("CLAUDE.md still has the full delegation section")
 	}
 }
+
+func TestApplyOverridesClaudePermissionModeAppliesPermissionsComponent(t *testing.T) {
+	sel := model.Selection{ClaudePermissionMode: model.ClaudePermissionYolo, Components: []model.ComponentID{model.ComponentPersona}}
+	applyOverrides(&sel, &model.SyncOverrides{})
+	if sel.ClaudePermissionMode != model.ClaudePermissionYolo || sel.HasComponent(model.ComponentPermission) {
+		t.Fatalf("empty override changed selection: %+v", sel)
+	}
+	applyOverrides(&sel, &model.SyncOverrides{ClaudePermissionMode: model.ClaudePermissionChuckNorris})
+	if sel.ClaudePermissionMode != model.ClaudePermissionChuckNorris || !sel.HasComponent(model.ComponentPermission) {
+		t.Fatalf("override = %+v; want chuck-norris with the permissions component", sel)
+	}
+}
+
+func TestTuiSyncClaudePermissionModeWritesAndPersists(t *testing.T) {
+	home := t.TempDir()
+	if err := state.Write(home, state.InstallState{InstalledAgents: []string{string(model.AgentPi)}}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(mode model.ClaudePermissionMode) {
+		t.Helper()
+		if _, err := tuiSync(home)(&model.SyncOverrides{
+			TargetAgents:           []model.AgentID{model.AgentClaudeCode},
+			ClaudeModelAssignments: map[string]model.ClaudeModelAlias{"default": model.ClaudeModelSonnet},
+			ClaudePermissionMode:   mode,
+		}); err != nil {
+			t.Fatalf("tuiSync: %v", err)
+		}
+	}
+	denyCount := func() int {
+		raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(raw), "Read(.env)")
+	}
+	run(model.ClaudePermissionChuckNorris)
+	if s, _ := state.Read(home); s.ClaudePermissionMode != model.ClaudePermissionChuckNorris || denyCount() != 0 {
+		t.Fatalf("chuck-norris: state %q, deny hits %d", s.ClaudePermissionMode, denyCount())
+	}
+	run("")
+	if s, _ := state.Read(home); s.ClaudePermissionMode != model.ClaudePermissionChuckNorris {
+		t.Fatalf("plain sync lost the mode: %q", s.ClaudePermissionMode)
+	}
+	run(model.ClaudePermissionSuperYolo)
+	if s, _ := state.Read(home); s.ClaudePermissionMode != "" || denyCount() != 1 {
+		t.Fatalf("super-yolo: state %q, deny hits %d", s.ClaudePermissionMode, denyCount())
+	}
+}

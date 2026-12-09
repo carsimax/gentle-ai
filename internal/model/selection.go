@@ -23,6 +23,7 @@ type Selection struct {
 	CodexPhaseModelAssignments       map[string]string                // key = phase name; value = model id (Custom per-phase picker only)
 	CommunityTools                   []CommunityToolID                // optional cross-agent community tools/plugins
 	ClaudeOrchestratorMode           ClaudeOrchestratorMode           // "" = not chosen (keep persisted); organic|full-delegation
+	ClaudePermissionMode             ClaudePermissionMode             // "" = not chosen (keep persisted); yolo|super-yolo|chuck-norris
 }
 
 func (s Selection) HasCommunityTool(tool CommunityToolID) bool {
@@ -108,4 +109,5 @@ type SyncOverrides struct {
 	SDDMode                          SDDModeID                        // "" = no override; when non-empty, overrides the sync's default SDD mode
 	StrictTDD                        *bool                            // nil = no override; non-nil = override strict TDD mode
 	ClaudeOrchestratorMode           ClaudeOrchestratorMode           // "" = no override (keep persisted); organic|full-delegation = explicit choice
+	ClaudePermissionMode             ClaudePermissionMode             // "" = no override (keep persisted); yolo|super-yolo|chuck-norris = explicit choice
 }
