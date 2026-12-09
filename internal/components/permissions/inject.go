@@ -126,11 +126,24 @@ func Inject(homeDir string, adapter agents.Adapter) (InjectionResult, error) {
 	return InjectAtPath(TargetPath(homeDir, adapter), adapter)
 }
 
+// InjectWithMode is Inject with the Claude permission mode. The mode only
+// affects Claude Code; previous is the mode persisted before this run and
+// only matters for the chuck-norris to yolo/super-yolo transition.
+func InjectWithMode(homeDir string, adapter agents.Adapter, mode, previous model.ClaudePermissionMode) (InjectionResult, error) {
+	return InjectAtPathWithMode(TargetPath(homeDir, adapter), adapter, mode, previous)
+}
+
 // InjectAtPath writes the permission overlay to the caller-selected settings
 // path while preserving each adapter's permission capability check. Only the
 // OpenCode selected settings refuse symlinked, non-regular or locked files;
 // other agents keep the shared writer behavior.
 func InjectAtPath(settingsPath string, adapter agents.Adapter) (InjectionResult, error) {
+	return InjectAtPathWithMode(settingsPath, adapter, "", "")
+}
+
+// InjectAtPathWithMode is InjectAtPath with the Claude permission mode; see
+// InjectWithMode. Every non-Claude adapter ignores both modes.
+func InjectAtPathWithMode(settingsPath string, adapter agents.Adapter, mode, previous model.ClaudePermissionMode) (InjectionResult, error) {
 	if settingsPath == "" {
 		return InjectionResult{}, nil
 	}
@@ -148,7 +161,9 @@ func InjectAtPath(settingsPath string, adapter agents.Adapter) (InjectionResult,
 	merge := filemerge.MergeJSONObjectsForPath
 	switch adapter.Agent() {
 	case model.AgentClaudeCode:
-		merge = mergeClaudeCodePermissionsForPath
+		merge = func(path string, base, overlay []byte) ([]byte, error) {
+			return mergeClaudeCodePermissionsForMode(path, base, overlay, mode, previous)
+		}
 	case model.AgentOpenCode:
 		merge = filemerge.MergeOpenCodeJSONDefaultsForPath
 	case model.AgentKilocode:
@@ -212,6 +227,103 @@ func mergeClaudeCodePermissionsForPath(path string, base, overlay []byte) ([]byt
 		return nil, err
 	}
 	return filemerge.MergeJSONObjectsForPath(path, base, overlay)
+}
+
+// claudeOverlayDeny returns the deny entries gentle-ai owns in the Claude
+// overlay, parsed from the single overlay definition.
+func claudeOverlayDeny() []string {
+	var overlay struct {
+		Permissions struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal(claudeCodeOverlayJSON, &overlay); err != nil {
+		return nil
+	}
+	return overlay.Permissions.Deny
+}
+
+// mergeClaudeCodePermissionsForMode applies the Claude permission mode on top
+// of the standard merge. Yolo and super-yolo behave exactly like the plain
+// overlay, except when leaving chuck-norris: the gentle-ai deny entries that
+// mode removed are union-added back. Chuck-norris keeps bypassPermissions but
+// drops exactly the gentle-ai deny entries, leaving every other entry and key.
+func mergeClaudeCodePermissionsForMode(path string, base, overlay []byte, mode, previous model.ClaudePermissionMode) ([]byte, error) {
+	leavingChuckNorris := previous == model.ClaudePermissionChuckNorris && mode != model.ClaudePermissionChuckNorris
+	if mode != model.ClaudePermissionChuckNorris && !leavingChuckNorris {
+		return mergeClaudeCodePermissionsForPath(path, base, overlay)
+	}
+	existing, err := filemerge.UnmarshalJSONObject(base)
+	if err != nil {
+		if leavingChuckNorris {
+			return mergeClaudeCodePermissionsForPath(path, base, overlay)
+		}
+		return filemerge.MergeJSONObjectsForPath(path, base, withoutClaudeOverlayDeny(overlay))
+	}
+	permissions, _ := existing["permissions"].(map[string]any)
+	existingDeny, hasDeny := permissions["deny"].([]any)
+	if _, exists := permissions["deny"]; !exists || !hasDeny {
+		if leavingChuckNorris {
+			return mergeClaudeCodePermissionsForPath(path, base, overlay)
+		}
+		return filemerge.MergeJSONObjectsForPath(path, base, withoutClaudeOverlayDeny(overlay))
+	}
+	deny := anchorStaleClaudeCodeDenyRules(existingDeny)
+	owned := map[string]bool{}
+	for _, entry := range claudeOverlayDeny() {
+		owned[entry] = true
+	}
+	if leavingChuckNorris {
+		present := map[string]bool{}
+		for _, entry := range deny {
+			if name, ok := entry.(string); ok {
+				present[name] = true
+			}
+		}
+		for _, entry := range claudeOverlayDeny() {
+			if !present[entry] {
+				deny = append(deny, entry)
+			}
+		}
+	} else {
+		kept := make([]any, 0, len(deny))
+		for _, entry := range deny {
+			if name, ok := entry.(string); ok && owned[name] {
+				continue
+			}
+			kept = append(kept, entry)
+		}
+		deny = kept
+	}
+	defaults, err := filemerge.UnmarshalJSONObject(overlay)
+	if err != nil {
+		return nil, err
+	}
+	if defaultPermissions, ok := defaults["permissions"].(map[string]any); ok {
+		defaultPermissions["deny"] = deny
+	}
+	overlay, err = json.Marshal(defaults)
+	if err != nil {
+		return nil, err
+	}
+	return filemerge.MergeJSONObjectsForPath(path, base, overlay)
+}
+
+// withoutClaudeOverlayDeny returns the overlay without its deny list, so a
+// merge neither seeds nor changes the user's deny entries.
+func withoutClaudeOverlayDeny(overlay []byte) []byte {
+	defaults, err := filemerge.UnmarshalJSONObject(overlay)
+	if err != nil {
+		return overlay
+	}
+	if permissions, ok := defaults["permissions"].(map[string]any); ok {
+		delete(permissions, "deny")
+	}
+	encoded, err := json.Marshal(defaults)
+	if err != nil {
+		return overlay
+	}
+	return encoded
 }
 
 func anchorStaleClaudeCodeDenyRules(deny []any) []any {

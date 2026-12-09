@@ -1,0 +1,34 @@
+# Claude permission modes (yolo / super-yolo / chuck-norris) and Claude settings TUI entry
+
+Objective: port Gentle Shell's YOLO and Super Yolo permission modes to Claude Code, add a no-guard "chuck-norris" mode, and host both the permission mode and the orchestrator mode in one new TUI entry.
+Branch: `feat/claude-permission-modes`. Delivery: ask-on-risk. Runner: `go test ./...` (focused: package tests).
+
+## Specs
+
+- **S1 — Three Claude permission modes.** User: "Podemos hacer el modo yolo y super yolo desde la tui?. ademas añador un tercero que sea un modo sin bloqueos y guards (seria el modo chuck norris)".
+  - `super-yolo` = today's Claude overlay exactly (`defaultMode: bypassPermissions` + the gentle-ai deny list in `internal/components/permissions/inject.go`). It is the default; existing installs see no change. Decided with the user: "Si me parece bien".
+  - `yolo` = super-yolo plus a Claude Code `PreToolUse` hook (matcher `Bash`) that runs a gentle-ai subcommand which returns `ask` for recognized destructive commands (recursive `rm`, `find -delete`, SQL `DROP`/`TRUNCATE`/unbounded `DELETE`, `git branch -D`, `git checkout -- …`, `git restore`, `git stash drop|clear`, `npm|pnpm|yarn publish`) and `deny` for `git reset --hard`, forced `git clean` (`-f`), and force push (`--force`, `-f`, `--force-with-lease`, `+ref` refspec) — mirroring gentle-shell docs/yolo-mode.md. Recognition is lexical over `&&`, `||`, `;`, `|` segments; text that is only an argument of `grep`/`echo`/`cat`-style data commands does not trigger. Ordinary commits, non-force pushes and PR creation pass. Anything else: no decision (exit 0, no output).
+  - `chuck-norris` = `bypassPermissions` with no gentle-ai deny entries and no yolo hook. Only the entries gentle-ai owns (the exact overlay list) are removed; user-added deny/allow entries stay.
+  - Switching back from chuck-norris to yolo/super-yolo re-adds the missing gentle-ai deny entries (union, no duplicates, user entries kept). Outside that transition the existing deny merge behavior is unchanged.
+  - The yolo hook exists only in yolo mode; selecting another mode removes exactly that hook entry and keeps all other hooks.
+- **S2 — Persistence and CLI.** Persist as `claude_permission_mode` in install state, omitted for super-yolo (mirrors `claude_orchestrator_mode`). `--permission-mode yolo|super-yolo|chuck-norris` on `install` and `sync`, invalid values rejected before writing files; sync without the flag keeps the saved mode. An explicit permission-mode choice applies the permissions component for that run even when the preset lacks it. Uninstall also removes the yolo hook entry.
+- **S3 — New TUI entry.** User: "eso ponlo en un nueva entrada del tui, aprovecha y mete ahi el modo del orquestador que hicimos antes para que sea mas ubicable las funsioines que estamos havciendo nosotros".
+  - New welcome menu entry "Claude Code settings" (after "Configure models") opens a screen with two rows: Permission mode (yolo / super-yolo / chuck-norris, each with a one-line description, current value seeded from state) and Orchestrator mode (organic / full-delegation, seeded from state). Confirm applies both through a Claude-only sync (`PendingSyncOverrides`); Esc returns without changes.
+  - The orchestrator mode moves here: the `w` key on the Claude model picker and its label are removed; docs updated.
+- **S4 — Docs and help.** Document the modes, the flag, the TUI entry and the limits: global setting (not per session), Claude's own catastrophic-`rm` safety net remains even in chuck-norris, chuck-norris exposes `.env`/SSH/cloud credentials to the agent, guard is lexical not a sandbox.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|---|---|---|---|---|
+| T1 | S1 (super-yolo, chuck-norris), S2, S4 (flag docs) | delegated (full-delegation mode) | pending | |
+| T2 | S1 (yolo guard subcommand + hook install/remove), S2 (uninstall), S4 | delegated, continues T1 writer | pending | |
+| T3 | S3, S4 (TUI docs) | delegated | pending | |
+
+Risk: item 2 (security: permissions/guards) and item 3 (config format: new state field, TUI key `w` removed) → independent verifier at feature end.
+
+## Log
+
+- L1 (2026-12-09, user): "Podemos hacer el modo yolo y super yolo desde la tui?. ademas añador un tercero que sea un modo sin bloqueos y guards (seria el modo chuck norris)"
+- L2 (2026-12-09, user): "Si me parece bien y eso ponlo en un nueva entrada del tui, aprovecha y mete ahi el modo del orquestador que hicimos antes para que sea mas ubicable las funsioines que estamos havciendo nosotros"
+- L3: Explorer map: overlay merge `permissions/inject.go:191` (seeds deny only when absent; arrays replaced); hooks writer `agenthooks/claude.go:13`; orchestrator-mode plumbing `model/types.go:232`, `state/state.go:171,345,365`, `cli/install.go`, `cli/sync.go`, `cli/validate.go:101`, `cli/run.go:5266`, `app/app.go:924,977`; TUI welcome `screens/welcome.go:31`, `tui/model.go:~2140,1697,1708`; uninstall `uninstall/service.go:1235`; legacy PreToolUse retire `legacyassets/claude_hook.go:32` (new hook must not match it).

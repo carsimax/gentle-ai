@@ -687,6 +687,9 @@ func tuiExecuteWithSDK(
 	if persisted, readErr := state.Read(homeDir); readErr == nil && selection.ClaudeOrchestratorMode == "" {
 		selection.ClaudeOrchestratorMode = persisted.ClaudeOrchestratorMode
 	}
+	if persisted, readErr := state.Read(homeDir); readErr == nil && selection.ClaudePermissionMode == "" {
+		selection.ClaudePermissionMode = persisted.ClaudePermissionMode
+	}
 
 	execResult, orchestrator, codexServiceTier := cli.ExecuteTUIInstallRecordingCodexServiceTier(homeDir, selection, resolved, profile, background, piBackground, onProgress, consent)
 	// The TUI settles asynchronously: keep its deduplicated rollback snapshot
@@ -726,6 +729,7 @@ func tuiExecuteWithSDK(
 			installState.ModelAssignments = modelAssignmentsToState(selection.ModelAssignments)
 			installState.Persona = string(selection.Persona)
 			installState.RecordClaudeOrchestratorMode(selection.ClaudeOrchestratorMode)
+			installState.RecordClaudePermissionMode(selection.ClaudePermissionMode)
 			installState.SetSelection(selection)
 			if backgroundPersist != "" {
 				installState.BackgroundIntent = backgroundPersist
@@ -924,6 +928,14 @@ func applyOverrides(selection *model.Selection, overrides *model.SyncOverrides) 
 	if overrides.ClaudeOrchestratorMode != "" {
 		selection.ClaudeOrchestratorMode = overrides.ClaudeOrchestratorMode
 	}
+	if overrides.ClaudePermissionMode != "" {
+		selection.ClaudePermissionMode = overrides.ClaudePermissionMode
+		// An explicit permission mode applies the permissions component for
+		// this run even when the persisted selection lacks it.
+		if !selection.HasComponent(model.ComponentPermission) {
+			selection.Components = append(selection.Components, model.ComponentPermission)
+		}
+	}
 	if overrides.KiroModelAssignments != nil {
 		selection.KiroModelAssignments = overrides.KiroModelAssignments
 	}
@@ -976,6 +988,9 @@ func loadPersistedAssignments(homeDir string, selection *model.Selection) {
 	cli.RestorePersistedSelection(selection, s, cli.SyncFlags{})
 	if selection.ClaudeOrchestratorMode == "" {
 		selection.ClaudeOrchestratorMode = s.ClaudeOrchestratorMode
+	}
+	if selection.ClaudePermissionMode == "" {
+		selection.ClaudePermissionMode = s.ClaudePermissionMode
 	}
 	if len(selection.ClaudePhaseAssignments) == 0 && len(s.ClaudePhaseAssignments) > 0 {
 		m := make(map[string]model.ClaudePhaseAssignment, len(s.ClaudePhaseAssignments))

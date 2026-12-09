@@ -106,6 +106,19 @@ func NormalizeInstallFlags(flags InstallFlags, detection system.DetectionResult)
 		selection.ClaudeOrchestratorMode = mode
 	}
 
+	if flags.ClaudePermissionMode != "" {
+		mode, err := model.ParseClaudePermissionMode(flags.ClaudePermissionMode)
+		if err != nil {
+			return InstallInput{}, err
+		}
+		selection.ClaudePermissionMode = mode
+		// An explicit permission mode applies the permissions component even
+		// when the preset or component list lacks it.
+		if !selection.HasComponent(model.ComponentPermission) {
+			selection.Components = append(selection.Components, model.ComponentPermission)
+		}
+	}
+
 	channel, err := ResolveInstallChannel(flags.Channel)
 	if err != nil {
 		return InstallInput{}, err

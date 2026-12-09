@@ -66,6 +66,10 @@ type SyncFlags struct {
 	// ("" when the flag was not passed).
 	ClaudeOrchestratorMode string
 
+	// ClaudePermissionMode is the validated --permission-mode value
+	// ("" when the flag was not passed).
+	ClaudePermissionMode string
+
 	skillsSet      bool
 	sddModeSet     bool
 	strictTDDSet   bool
@@ -188,6 +192,7 @@ func ParseSyncFlags(args []string) (SyncFlags, error) {
 	// fs.Output() gives the exact registered-flag list without hand-listing
 	// it anywhere that could drift.
 	orchestratorModeSet := false
+	permissionModeSet := false
 	var usage bytes.Buffer
 	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
 	fs.SetOutput(&usage)
@@ -202,6 +207,7 @@ func ParseSyncFlags(args []string) (SyncFlags, error) {
 	fs.StringVar(&opts.OpenCodeBackgroundSubagents, "opencode-background-subagents", "", "--opencode-background-subagents=auto|on|off; env: GENTLE_AI_OPENCODE_BACKGROUND_SUBAGENTS; eligible versions use a managed launcher")
 	fs.StringVar(&opts.PiBackgroundSubagents, "pi-background-subagents", "", "--pi-background-subagents=auto|on|off; env: GENTLE_AI_PI_BACKGROUND_SUBAGENTS; the resolved policy is projected for gentle-pi")
 	fs.StringVar(&opts.ClaudeOrchestratorMode, "orchestrator-mode", "", "--orchestrator-mode organic|full-delegation; Claude Code orchestrator workflow mode (saved in state)")
+	fs.StringVar(&opts.ClaudePermissionMode, "permission-mode", "", "--permission-mode yolo|super-yolo|chuck-norris; Claude Code permission mode (saved in state)")
 	fs.BoolVar(&opts.DryRun, "dry-run", false, "preview plan without executing")
 
 	if err := fs.Parse(args); err != nil {
@@ -234,10 +240,17 @@ func ParseSyncFlags(args []string) (SyncFlags, error) {
 			opts.PiBackgroundSubagentsSet = true
 		case "orchestrator-mode":
 			orchestratorModeSet = true
+		case "permission-mode":
+			permissionModeSet = true
 		}
 	})
 	if orchestratorModeSet {
 		if _, err := model.ParseClaudeOrchestratorMode(opts.ClaudeOrchestratorMode); err != nil {
+			return SyncFlags{}, err
+		}
+	}
+	if permissionModeSet {
+		if _, err := model.ParseClaudePermissionMode(opts.ClaudePermissionMode); err != nil {
 			return SyncFlags{}, err
 		}
 	}
@@ -277,6 +290,10 @@ FLAGS
                                      Claude Code workflow mode (default organic; saved in state, kept when omitted;
                                      workspace scope applies it to that run only)
                                      full-delegation routes every authorized change to a bounded writer agent
+  --permission-mode yolo|super-yolo|chuck-norris
+                                     Claude Code permission mode (default super-yolo; saved in state, kept when omitted)
+                                     yolo adds a destructive-command guard; chuck-norris removes the gentle-ai deny list
+                                     an explicit value applies the permissions component for this run
   --dry-run                          Preview plan without executing
   --help, -h                         Show this help
 
@@ -319,7 +336,8 @@ func BuildSyncSelection(flags SyncFlags, agentIDs []model.AgentID) model.Selecti
 		model.ComponentSkills,
 	}
 
-	if flags.IncludePermissions {
+	// An explicit permission mode applies the permissions component for this run.
+	if flags.IncludePermissions || flags.ClaudePermissionMode != "" {
 		components = append(components, model.ComponentPermission)
 	}
 	if flags.IncludeTheme {
@@ -341,6 +359,7 @@ func BuildSyncSelection(flags SyncFlags, agentIDs []model.AgentID) model.Selecti
 		SDDMode:                sddMode,
 		Skills:                 skillIDs,
 		ClaudeOrchestratorMode: model.ClaudeOrchestratorMode(flags.ClaudeOrchestratorMode),
+		ClaudePermissionMode:   model.ClaudePermissionMode(flags.ClaudePermissionMode),
 		// Preset is set to full-gentleman so selectedSkillIDs() returns the
 		// correct default skill set when no explicit skills are provided.
 		Preset: model.PresetFullGentleman,
@@ -393,7 +412,9 @@ func RestorePersistedSelection(selection *model.Selection, persisted state.Insta
 		selection.Skills = explicit.Skills
 		setSelectionComponent(selection, model.ComponentSkills, true, true)
 	}
-	setSelectionComponent(selection, model.ComponentPermission, flags.permissionsSet, flags.IncludePermissions)
+	setSelectionComponent(selection, model.ComponentPermission,
+		flags.permissionsSet || flags.ClaudePermissionMode != "",
+		flags.IncludePermissions || flags.ClaudePermissionMode != "")
 	setSelectionComponent(selection, model.ComponentTheme, flags.themeSet, flags.IncludeTheme)
 }
 
@@ -1638,7 +1659,7 @@ func (s componentSyncStep) Run() error {
 			if adapter.Agent() == model.AgentOpenCode {
 				res, err = permissions.InjectAtPath(syncOpenCodeSettingsPath(s.homeDir, s.workspaceDir, s.scope, adapter), adapter)
 			} else {
-				res, err = permissions.Inject(s.homeDir, adapter)
+				res, err = permissions.InjectWithMode(s.homeDir, adapter, s.selection.ClaudePermissionMode, persistedClaudePermissionMode(s.homeDir))
 			}
 			if err != nil {
 				return fmt.Errorf("sync permissions for %q: %w", adapter.Agent(), err)
@@ -2096,6 +2117,7 @@ func runSyncWithSelectionScope(homeDir string, selection model.Selection, scope 
 	}
 	restorePersistedCommunityTools(homeDir, &selection, persistedState)
 	restoreClaudeOrchestratorMode(&selection, persistedState)
+	restoreClaudePermissionMode(&selection, persistedState)
 
 	// Resolve persona from persisted state when the caller has not provided one.
 	// RunSync already resolves persona before delegating here, so on the CLI path
@@ -2296,6 +2318,7 @@ func persistSyncManagedAssetStateWithBackground(homeDir string, selection model.
 		}
 		latest.RecordPiBackground(piBackground)
 		latest.RecordClaudeOrchestratorMode(selection.ClaudeOrchestratorMode)
+		latest.RecordClaudePermissionMode(selection.ClaudePermissionMode)
 		now := time.Now().UTC()
 		latest.LastSyncedAt = &now
 		shouldWrite = true
@@ -2363,6 +2386,7 @@ func RunSync(args []string) (SyncResult, error) {
 	RestorePersistedSelection(&selection, persistedState, flags)
 	restoreCodexServiceTier(&selection, persistedState)
 	restoreClaudeOrchestratorMode(&selection, persistedState)
+	restoreClaudePermissionMode(&selection, persistedState)
 	restorePersistedCommunityTools(homeDir, &selection, persistedState)
 
 	// Load persisted model assignments from state when not provided via flags.

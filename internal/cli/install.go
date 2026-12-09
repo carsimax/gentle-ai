@@ -35,6 +35,10 @@ type InstallFlags struct {
 	// ClaudeOrchestratorMode is the validated --orchestrator-mode value
 	// ("" when the flag was not passed).
 	ClaudeOrchestratorMode string
+
+	// ClaudePermissionMode is the validated --permission-mode value
+	// ("" when the flag was not passed).
+	ClaudePermissionMode string
 }
 
 const installChannelHelp = "Gentle AI channel: stable (default), beta, or nightly (alias for beta) — env: GENTLE_AI_CHANNEL"
@@ -68,6 +72,10 @@ FLAGS
   --orchestrator-mode organic|full-delegation
                                      Claude Code workflow mode (default organic; saved in state, sync keeps it)
                                      full-delegation routes every authorized change to a bounded writer agent
+  --permission-mode yolo|super-yolo|chuck-norris
+                                     Claude Code permission mode (default super-yolo; saved in state, sync keeps it)
+                                     yolo adds a destructive-command guard; chuck-norris removes the gentle-ai deny list
+                                     an explicit value applies the permissions component for this run
   --dry-run                          Preview plan without executing
   --help, -h                         Show this help
 
@@ -91,6 +99,7 @@ ORPHAN MODIFIERS
 func ParseInstallFlags(args []string) (InstallFlags, error) {
 	var opts InstallFlags
 	orchestratorModeSet := false
+	permissionModeSet := false
 
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(ioDiscard{})
@@ -108,6 +117,7 @@ func ParseInstallFlags(args []string) (InstallFlags, error) {
 	fs.StringVar(&opts.PiBackgroundSubagents, "pi-background-subagents", "", "--pi-background-subagents=auto|on|off; env: GENTLE_AI_PI_BACKGROUND_SUBAGENTS; the resolved policy is projected for gentle-pi")
 	registerListFlag(fs, "pi-exclude-package", &opts.PiExcludePackages)
 	fs.StringVar(&opts.ClaudeOrchestratorMode, "orchestrator-mode", "", "--orchestrator-mode organic|full-delegation; Claude Code orchestrator workflow mode (saved in state)")
+	fs.StringVar(&opts.ClaudePermissionMode, "permission-mode", "", "--permission-mode yolo|super-yolo|chuck-norris; Claude Code permission mode (saved in state)")
 	fs.BoolVar(&opts.ClaudeOrchestratorModules, "claude-orchestrator-modules", false, "global Claude only: install the orchestrator as a core plus on-demand modules")
 	fs.BoolVar(&opts.ForceCommunityTools, "force-community-tools", false, "reinstall the selected community tools at @latest and re-run their reconcile even when the installed CLI is current")
 	fs.BoolVar(&opts.DryRun, "dry-run", false, "preview plan without executing")
@@ -127,10 +137,18 @@ func ParseInstallFlags(args []string) (InstallFlags, error) {
 			opts.PiBackgroundSubagentsSet = true
 		case "orchestrator-mode":
 			orchestratorModeSet = true
+		case "permission-mode":
+			permissionModeSet = true
 		}
 	})
 	if orchestratorModeSet {
 		if _, err := model.ParseClaudeOrchestratorMode(opts.ClaudeOrchestratorMode); err != nil {
+			return InstallFlags{}, err
+		}
+	}
+
+	if permissionModeSet {
+		if _, err := model.ParseClaudePermissionMode(opts.ClaudePermissionMode); err != nil {
 			return InstallFlags{}, err
 		}
 	}
