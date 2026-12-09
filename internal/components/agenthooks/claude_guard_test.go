@@ -3,7 +3,9 @@ package agenthooks
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -175,7 +177,7 @@ func guardCommands(t *testing.T, path string) []string {
 func TestSetClaudeGuardHookRecordsAbsoluteBinaryPath(t *testing.T) {
 	for _, tt := range []struct{ name, bin, want string }{
 		{"absolute", "/opt/homebrew/bin/gentle-ai", "/opt/homebrew/bin/gentle-ai claude-guard pre-tool-use"},
-		{"spaces are quoted", "/Users/a b/bin/gentle-ai", `"/Users/a b/bin/gentle-ai" claude-guard pre-tool-use`},
+		{"spaces are single-quoted", "/Users/a b/bin/gentle-ai", `'/Users/a b/bin/gentle-ai' claude-guard pre-tool-use`},
 		{"unresolved falls back to the bare name", "", "gentle-ai claude-guard pre-tool-use"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,6 +225,7 @@ func TestSetClaudeGuardHookRemovesEveryForm(t *testing.T) {
 	seed := `{"hooks":{"PreToolUse":[` +
 		`{"matcher":"Bash","hooks":[{"type":"command","command":"gentle-ai claude-guard pre-tool-use","timeout":10}]},` +
 		`{"matcher":"Bash","hooks":[{"type":"command","command":"\"/a b/gentle-ai\" claude-guard pre-tool-use","timeout":10}]},` +
+		`{"matcher":"Bash","hooks":[{"type":"command","command":"'/a b/gentle-ai' claude-guard pre-tool-use","timeout":10}]},` +
 		`{"matcher":"Bash","hooks":[{"type":"command","command":"/opt/bin/gentle-ai claude-guard pre-tool-use","timeout":10},{"type":"command","command":"echo keep"}]}]}}`
 	if err := os.WriteFile(path, []byte(seed), 0o644); err != nil {
 		t.Fatal(err)
@@ -235,5 +238,72 @@ func TestSetClaudeGuardHookRemovesEveryForm(t *testing.T) {
 	}
 	if !strings.Contains(readRaw(t, path), "echo keep") {
 		t.Fatal("user hook lost")
+	}
+}
+
+func TestClaudeGuardCommandQuotesShellMetacharacters(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell quoting")
+	}
+	for _, bin := range []string{
+		"/opt/homebrew/bin/gentle-ai", "/Users/a b/gentle-ai", "/tmp/$HOME/gentle-ai", "/tmp/a&b/gentle-ai",
+		"/tmp/it's/gentle-ai", `/tmp/say "hi"/gentle-ai`, "/tmp/`id`/gentle-ai", "/tmp/(x)/gentle-ai", "/tmp/a;b/gentle-ai",
+	} {
+		stubGuardBinary(t, bin)
+		command := claudeGuardCommand()
+		if !IsClaudeGuardCommand(command) {
+			t.Fatalf("%q does not match its own command %q", bin, command)
+		}
+		prefix := strings.TrimSuffix(command, " claude-guard pre-tool-use")
+		out, err := exec.Command("sh", "-c", "printf %s "+prefix).Output()
+		if err != nil || string(out) != bin {
+			t.Fatalf("shell word of %q = %q, %v; want %q", command, out, err, bin)
+		}
+	}
+	stubGuardBinary(t, "/opt/homebrew/bin/gentle-ai")
+	if got := claudeGuardCommand(); got != "/opt/homebrew/bin/gentle-ai claude-guard pre-tool-use" {
+		t.Fatalf("safe path must stay bare, got %q", got)
+	}
+}
+
+func TestIsClaudeGuardCommandMatchesOnlyGentleAIBinary(t *testing.T) {
+	for command, want := range map[string]bool{
+		"gentle-ai claude-guard pre-tool-use":                   true,
+		"/opt/homebrew/bin/gentle-ai claude-guard pre-tool-use": true,
+		`"/Users/a b/gentle-ai" claude-guard pre-tool-use`:      true,
+		`'/Users/a b/gentle-ai' claude-guard pre-tool-use`:      true,
+		`'/tmp/it'\''s/gentle-ai' claude-guard pre-tool-use`:    true,
+		`'C:\bin\gentle-ai.exe' claude-guard pre-tool-use`:      true,
+		"/usr/bin/other claude-guard pre-tool-use":              false,
+		"env FOO=1 gentle-ai claude-guard pre-tool-use":         false,
+		"nice gentle-ai claude-guard pre-tool-use":              false,
+		"gentle-ai claude-guard pre-tool-use --extra":           false,
+		"my-gentle-ai claude-guard pre-tool-use":                false,
+		"claude-guard pre-tool-use":                             false,
+	} {
+		if got := IsClaudeGuardCommand(command); got != want {
+			t.Errorf("IsClaudeGuardCommand(%q) = %v; want %v", command, got, want)
+		}
+	}
+}
+
+func TestSetClaudeGuardHookKeepsUserHooksThatOnlyLookSimilar(t *testing.T) {
+	stubGuardBinary(t, "/opt/homebrew/bin/gentle-ai")
+	home := t.TempDir()
+	adapter, path := hookSettingsPath(t, home, model.AgentClaudeCode)
+	seed := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[` +
+		`{"type":"command","command":"/usr/bin/other claude-guard pre-tool-use"},` +
+		`{"type":"command","command":"env FOO=1 gentle-ai claude-guard pre-tool-use"}]}]}}`
+	if err := os.WriteFile(path, []byte(seed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{true, false} {
+		if _, err := SetClaudeGuardHook(home, adapter, enabled); err != nil {
+			t.Fatal(err)
+		}
+		raw := readRaw(t, path)
+		if !strings.Contains(raw, "/usr/bin/other claude-guard") || !strings.Contains(raw, "env FOO=1 gentle-ai claude-guard") {
+			t.Fatalf("enabled=%v dropped a user hook:\n%s", enabled, raw)
+		}
 	}
 }
