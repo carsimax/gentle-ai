@@ -28,7 +28,16 @@ var dataCommands = map[string]bool{
 // wrappers run the command that follows them.
 var wrappers = map[string]bool{
 	"sudo": true, "env": true, "command": true, "nohup": true, "time": true,
-	"exec": true, "xargs": true, "nice": true,
+	"exec": true, "xargs": true, "nice": true, "doas": true, "timeout": true,
+}
+
+// heredocMarker is appended to a segment's words when a here-document feeds
+// it. The body itself is data and is never classified.
+const heredocMarker = "\x00heredoc"
+
+type pendingHeredoc struct {
+	delimiter string
+	stripTabs bool
 }
 
 // shellKeywords may precede a command inside compound statements.
@@ -80,10 +89,34 @@ func splitSegments(command string) [][]string {
 			words = nil
 		}
 	}
+	var heredocs []pendingHeredoc
 	runes := []rune(command)
 	for i := 0; i < len(runes); i++ {
 		c := runes[i]
 		switch {
+		case c == '<' && i+1 < len(runes) && runes[i+1] == '<' && (i+2 >= len(runes) || runes[i+2] != '<'):
+			flushWord()
+			j := i + 2
+			strip := j < len(runes) && runes[j] == '-'
+			if strip {
+				j++
+			}
+			for j < len(runes) && (runes[j] == ' ' || runes[j] == '\t') {
+				j++
+			}
+			var delimiter strings.Builder
+			for ; j < len(runes) && !strings.ContainsRune(" \t\r\n;|&()<>", runes[j]); j++ {
+				if !strings.ContainsRune("'\"\\", runes[j]) {
+					delimiter.WriteRune(runes[j])
+				}
+			}
+			words = append(words, heredocMarker)
+			heredocs = append(heredocs, pendingHeredoc{delimiter.String(), strip})
+			i = j - 1
+		case c == '\n' && len(heredocs) > 0:
+			flushSegment()
+			i = skipHeredocBodies(runes, i+1, heredocs) - 1
+			heredocs = nil
 		case c == '\\' && i+1 < len(runes):
 			i++
 			word.WriteRune(runes[i])
@@ -103,7 +136,7 @@ func splitSegments(command string) [][]string {
 			}
 		case c == ' ' || c == '\t' || c == '\r':
 			flushWord()
-		case c == '\n' || c == ';' || c == '|' || c == '&' || c == '(' || c == ')':
+		case c == '\n' || c == ';' || c == '|' || c == '&' || c == '(' || c == ')' || c == '`':
 			flushSegment()
 		default:
 			word.WriteRune(c)
@@ -112,6 +145,32 @@ func splitSegments(command string) [][]string {
 	}
 	flushSegment()
 	return segments
+}
+
+// skipHeredocBodies returns the index just past the bodies of the pending
+// here-documents that start at runes[start].
+func skipHeredocBodies(runes []rune, start int, heredocs []pendingHeredoc) int {
+	i := start
+	for _, h := range heredocs {
+		for i < len(runes) {
+			end := i
+			for end < len(runes) && runes[end] != '\n' {
+				end++
+			}
+			line := string(runes[i:end])
+			if h.stripTabs {
+				line = strings.TrimLeft(line, "\t")
+			}
+			i = end
+			if i < len(runes) {
+				i++
+			}
+			if line == h.delimiter {
+				break
+			}
+		}
+	}
+	return i
 }
 
 func baseName(word string) string {
@@ -132,13 +191,16 @@ func classifySegment(words []string, depth int) (Decision, string) {
 			wrapper := baseName(word)
 			i++
 			for i < len(words) && (strings.HasPrefix(words[i], "-") || envAssignment.MatchString(words[i])) {
-				// sudo -u/-g and xargs -n/-I take a value.
-				takesValue := (wrapper == "sudo" && (words[i] == "-u" || words[i] == "-g")) ||
+				// sudo/doas -u/-g and xargs -n/-I take a value.
+				takesValue := ((wrapper == "sudo" || wrapper == "doas") && (words[i] == "-u" || words[i] == "-g")) ||
 					(wrapper == "xargs" && (words[i] == "-n" || words[i] == "-I" || words[i] == "-P"))
 				i++
 				if takesValue && i < len(words) {
 					i++
 				}
+			}
+			if wrapper == "timeout" && i < len(words) {
+				i++ // the duration
 			}
 		default:
 			return classifyCommand(baseName(word), words[i+1:], depth)
@@ -153,12 +215,26 @@ func classifyCommand(name string, args []string, depth int) (Decision, string) {
 	}
 	switch name {
 	case "bash", "sh", "zsh":
+		for _, arg := range args {
+			if arg == heredocMarker {
+				return Ask, name + " runs a here-document script that is not inspected"
+			}
+		}
 		if depth < 3 {
 			for i, arg := range args {
 				if strings.HasPrefix(arg, "-") && strings.Contains(arg, "c") && i+1 < len(args) {
 					return classify(args[i+1], depth+1)
 				}
 			}
+		}
+		scriptFile := false
+		for _, arg := range args {
+			if !strings.HasPrefix(arg, "-") {
+				scriptFile = true
+			}
+		}
+		if !scriptFile {
+			return Ask, name + " reads a script from stdin that is not inspected"
 		}
 	case "rm":
 		for _, arg := range args {
@@ -170,9 +246,18 @@ func classifyCommand(name string, args []string, depth int) (Decision, string) {
 			}
 		}
 	case "find":
-		for _, arg := range args {
+		for i, arg := range args {
 			if arg == "-delete" {
 				return Ask, "find -delete removes every match"
+			}
+			if arg == "-exec" || arg == "-execdir" {
+				end := i + 1
+				for end < len(args) && args[end] != ";" && args[end] != "+" {
+					end++
+				}
+				if decision, reason := classifySegment(args[i+1:end], depth); decision != None {
+					return decision, reason
+				}
 			}
 		}
 	case "psql", "mysql", "mariadb", "sqlite3":
@@ -180,8 +265,12 @@ func classifyCommand(name string, args []string, depth int) (Decision, string) {
 	case "git":
 		return classifyGit(args)
 	case "npm", "pnpm", "yarn":
-		for _, arg := range args {
+		for i := 0; i < len(args); i++ {
+			arg := args[i]
 			if strings.HasPrefix(arg, "-") {
+				if packageManagerValueOptions[arg] {
+					i++ // the option's value
+				}
 				continue
 			}
 			if arg == "publish" {
@@ -191,6 +280,13 @@ func classifyCommand(name string, args []string, depth int) (Decision, string) {
 		}
 	}
 	return None, ""
+}
+
+// packageManagerValueOptions are npm, pnpm and yarn options that consume the
+// next word, so it is not mistaken for the subcommand.
+var packageManagerValueOptions = map[string]bool{
+	"-w": true, "--workspace": true, "--prefix": true, "-C": true, "--dir": true,
+	"--registry": true, "--filter": true, "-F": true, "--cwd": true,
 }
 
 var (
