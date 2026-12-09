@@ -122,3 +122,22 @@ func TestRunStaysSilentWhenThereIsNoDecision(t *testing.T) {
 		})
 	}
 }
+
+func TestRunAsksWhenHookInputIsTruncated(t *testing.T) {
+	big := `{"tool_name":"Bash","tool_input":{"command":"` + strings.Repeat("a", maxHookInput) + `"}}`
+	var out bytes.Buffer
+	if err := Run(strings.NewReader(big), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"gentle-ai yolo mode: hook input too large to inspect"}}` + "\n"
+	if out.String() != want {
+		t.Fatalf("output = %q; want %q", out.String(), want)
+	}
+	// Exactly at the limit is not truncated: still silent for a pass command.
+	out.Reset()
+	exact := `{"tool_name":"Bash","tool_input":{"command":"ls"}}`
+	exact += strings.Repeat(" ", maxHookInput-len(exact))
+	if err := Run(strings.NewReader(exact), &out); err != nil || out.Len() != 0 {
+		t.Fatalf("input of exactly the limit = %v, %q; want silent", err, out.String())
+	}
+}

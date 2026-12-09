@@ -29,9 +29,14 @@ type hookDecision struct {
 // command is not recognized, and never fails on malformed input so a broken
 // payload cannot break the session.
 func Run(in io.Reader, out io.Writer) error {
-	raw, err := io.ReadAll(io.LimitReader(in, maxHookInput))
+	raw, err := io.ReadAll(io.LimitReader(in, maxHookInput+1))
 	if err != nil {
 		return nil
+	}
+	if len(raw) > maxHookInput {
+		// A payload this large cannot be inspected, so a destructive command
+		// could hide in it: ask instead of failing open.
+		return writeDecision(out, Ask, "hook input too large to inspect")
 	}
 	var input hookInput
 	if json.Unmarshal(raw, &input) != nil || input.ToolName != "Bash" {
@@ -41,6 +46,10 @@ func Run(in io.Reader, out io.Writer) error {
 	if decision == None {
 		return nil
 	}
+	return writeDecision(out, decision, reason)
+}
+
+func writeDecision(out io.Writer, decision Decision, reason string) error {
 	encoded, err := json.Marshal(hookOutput{hookDecision{
 		HookEventName:            "PreToolUse",
 		PermissionDecision:       string(decision),
