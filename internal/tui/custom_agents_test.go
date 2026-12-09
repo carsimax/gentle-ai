@@ -36,8 +36,8 @@ func TestCustomAgents_NavigationAndSelection(t *testing.T) {
 	}
 
 	m := tui.NewModel(system.DetectionResult{}, "dev")
-	// Navigate from Welcome (index 5: "Manage Custom Agents")
-	m.Cursor = 5
+	// Navigate from Welcome (index 6: "Manage Custom Agents")
+	m.Cursor = 6
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	state := updated.(tui.Model)
 
@@ -112,7 +112,7 @@ func TestCustomAgents_DeleteExecution_Success(t *testing.T) {
 		},
 	}
 	m := tui.NewModel(detection, "dev")
-	m.Cursor = 5
+	m.Cursor = 6
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	state := updated.(tui.Model)
 
@@ -172,7 +172,7 @@ func TestCustomAgents_DeleteExecution_ErrorPreserved(t *testing.T) {
 		},
 	}
 	m := tui.NewModel(detection, "dev")
-	m.Cursor = 5
+	m.Cursor = 6
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	state := updated.(tui.Model)
 

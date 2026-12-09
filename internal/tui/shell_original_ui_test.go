@@ -75,7 +75,7 @@ func TestShellOriginalWelcomeAndMenu(t *testing.T) {
 	t.Run("ordinary welcome remains opt in", func(t *testing.T) {
 		m := NewModel(system.DetectionResult{}, "restore-ui-test")
 		m.Width, m.Height = 209, 61
-		if m.Cursor != 0 || m.optionCount() != 12 || strings.Contains(m.View(), title) || !strings.Contains(m.View(), "Start installation") {
+		if m.Cursor != 0 || m.optionCount() != 13 || strings.Contains(m.View(), title) || !strings.Contains(m.View(), "Start installation") {
 			t.Fatal("restoring the opt-in hero changed the ordinary welcome")
 		}
 	})

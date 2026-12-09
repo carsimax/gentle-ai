@@ -38,6 +38,7 @@ var linearRoutes = map[Screen]Route{
 	ScreenSync:                    {Backward: ScreenWelcome},
 	ScreenUpgradeSync:             {Backward: ScreenWelcome},
 	ScreenModelConfig:             {Backward: ScreenWelcome},
+	ScreenClaudeSettings:          {Backward: ScreenWelcome},
 	ScreenCustomAgents:            {Backward: ScreenWelcome},
 	ScreenCustomAgentDelete:       {Backward: ScreenCustomAgents},
 	ScreenAgentBuilderEngine:      {Backward: ScreenCustomAgents},

@@ -29,21 +29,21 @@ func TestWelcomeOptions_NoLegacyProfilesEntry(t *testing.T) {
 	}
 }
 
-// TestWelcomeOptions_OptionCount verifies 12 options when hasEngines=true.
+// TestWelcomeOptions_OptionCount verifies 13 options when hasEngines=true.
 func TestWelcomeOptions_OptionCount(t *testing.T) {
 	opts := screens.WelcomeOptions(nil, true, true)
 	// Includes the Receipt-Driven Development entry.
-	want := 12
+	want := 13
 	if len(opts) != want {
 		t.Errorf("WelcomeOptions(hasEngines=true) = %d options, want %d; opts: %v", len(opts), want, opts)
 	}
 }
 
-// TestWelcomeOptions_ManageCustomAgents verifies the entry is present at index 5.
+// TestWelcomeOptions_ManageCustomAgents verifies the entry is present at index 6.
 func TestWelcomeOptions_ManageCustomAgents(t *testing.T) {
 	opts := screens.WelcomeOptions(nil, true, false)
-	if opts[5] != "Manage Custom Agents" {
-		t.Errorf("opts[5] = %q, want 'Manage Custom Agents'", opts[5])
+	if opts[6] != "Manage Custom Agents" {
+		t.Errorf("opts[6] = %q, want 'Manage Custom Agents'", opts[6])
 	}
 }
 
@@ -51,7 +51,7 @@ func TestWelcomeOptions_ManageCustomAgents(t *testing.T) {
 func TestWelcomeOptions_AgentBuilderBeforeManageBackups(t *testing.T) {
 	opts := screens.WelcomeOptions(nil, true, true)
 
-	if opts[5] != "Manage Custom Agents" || opts[6] != "Manage backups" {
+	if opts[6] != "Manage Custom Agents" || opts[7] != "Manage backups" {
 		t.Fatalf("retained actions are not adjacent: %v", opts)
 	}
 }

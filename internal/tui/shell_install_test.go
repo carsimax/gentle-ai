@@ -18,11 +18,11 @@ func TestShellInstallerWelcomeOptIn(t *testing.T) {
 	t.Setenv("HOME", shellTestHome(t))
 	ordinary := NewModel(system.DetectionResult{}, "dev")
 	ordinary.Width, ordinary.Height = 80, 30
-	if ordinary.optionCount() != 12 || strings.Contains(ordinary.View(), "Install Gentle-Shell, our own agent") {
+	if ordinary.optionCount() != 13 || strings.Contains(ordinary.View(), "Install Gentle-Shell, our own agent") {
 		t.Fatal("ordinary model changed its menu")
 	}
 	m := ordinary.WithShellInstaller()
-	if m.optionCount() != 13 || !strings.Contains(m.View(), "Install Gentle-Shell, our own agent") {
+	if m.optionCount() != 14 || !strings.Contains(m.View(), "Install Gentle-Shell, our own agent") {
 		t.Fatal("opted-in model does not expose the installer")
 	}
 	m.Cursor = 0 // The restored campaign is the initial action.

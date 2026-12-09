@@ -644,9 +644,15 @@ const (
 	ScreenReviewMode
 	ScreenShellInstall
 	ScreenAntigravityModelPicker
+	// ScreenClaudeSettings edits the Claude permission and orchestrator modes.
+	ScreenClaudeSettings
 )
 
 type Model struct {
+	// ClaudeSettingsPermission and ClaudeSettingsOrchestrator are the working
+	// values on ScreenClaudeSettings; Apply commits them, Esc discards them.
+	ClaudeSettingsPermission   model.ClaudePermissionMode
+	ClaudeSettingsOrchestrator model.ClaudeOrchestratorMode
 	// agentBuilderEngines is detected once in NewModel so View and optionCount
 	// never probe PATH per frame (#268).
 	agentBuilderEngines   []model.AgentID
@@ -946,6 +952,8 @@ func NewModel(detection system.DetectionResult, version string, installState ...
 		CodexManagedServiceTier: validCodexServiceTier(s.CodexServiceTier),
 		// Saved full-delegation shows in the Claude picker; "" keeps organic.
 		ClaudeOrchestratorMode: s.ClaudeOrchestratorMode,
+		// Saved permission mode seeds the Claude settings screen; "" keeps super-yolo.
+		ClaudePermissionMode: s.ClaudePermissionMode,
 	}
 
 	return Model{
@@ -1541,6 +1549,8 @@ func (m Model) View() string {
 		return screens.RenderSync(m.SyncFiles, m.SyncErr, m.OperationRunning, m.HasSyncRun, m.SpinnerFrame, m.SyncManualActions)
 	case ScreenModelConfig:
 		return screens.RenderModelConfig(m.Cursor)
+	case ScreenClaudeSettings:
+		return screens.RenderClaudeSettings(m.ClaudeSettingsPermission, m.ClaudeSettingsOrchestrator, m.Cursor)
 	case ScreenUpgradeSync:
 		out := screens.RenderUpgradeSyncWithWidth(m.UpdateResults, m.UpgradeReport, m.SyncFiles, m.UpgradeErr, m.SyncErr, m.OperationRunning, m.UpdateCheckDone, m.Cursor, m.SpinnerFrame, m.Width)
 		if !m.OperationRunning && m.SyncErr == nil && len(m.SyncManualActions) > 0 {
@@ -1568,9 +1578,7 @@ func (m Model) View() string {
 	case ScreenPreset:
 		return screens.RenderPreset(m.Selection.Preset, m.Cursor)
 	case ScreenClaudeModelPicker:
-		picker := m.ClaudeModelPicker
-		picker.WorkflowMode = m.Selection.ClaudeOrchestratorMode
-		return screens.RenderClaudeModelPicker(picker, m.Cursor, m.Height)
+		return screens.RenderClaudeModelPicker(m.ClaudeModelPicker, m.Cursor, m.Height)
 	case ScreenKiroModelPicker:
 		return screens.RenderKiroModelPicker(m.KiroModelPicker, m.Cursor)
 	case ScreenAntigravityModelPicker:
@@ -1692,17 +1700,6 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.Selection.ModelAssignments = updated
 			return m, nil
 		}
-	}
-
-	if m.Screen == ScreenClaudeModelPicker && keyStr == "w" && !m.ClaudeModelPicker.InCustomMode {
-		// Toggle the Claude orchestrator workflow mode. Organic is stored
-		// explicitly so choosing it clears a saved full-delegation.
-		if m.Selection.ClaudeOrchestratorMode == model.ClaudeOrchestratorFullDelegation {
-			m.Selection.ClaudeOrchestratorMode = model.ClaudeOrchestratorOrganic
-		} else {
-			m.Selection.ClaudeOrchestratorMode = model.ClaudeOrchestratorFullDelegation
-		}
-		return m, nil
 	}
 
 	if m.Screen == ScreenClaudeModelPicker {
@@ -2176,11 +2173,16 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 		case 4:
 			m.setScreen(ScreenModelConfig)
 		case 5:
+			m.ClaudeSettingsPermission = screens.NormalizeClaudePermissionMode(m.Selection.ClaudePermissionMode)
+			m.ClaudeSettingsOrchestrator = screens.NormalizeClaudeOrchestratorMode(m.Selection.ClaudeOrchestratorMode)
+			m.setScreen(ScreenClaudeSettings)
+			return m, nil
+		case 6:
 			m.CustomAgentsErr = nil
 			m.setScreen(ScreenCustomAgents)
 			return m, nil
 		default:
-			next := 6
+			next := 7
 
 			if welcomeCursor == next {
 				m.setScreen(ScreenBackups)
@@ -2221,6 +2223,30 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 				return m, tea.Quit
 			}
 		}
+	case ScreenClaudeSettings:
+		switch m.Cursor {
+		case screens.ClaudeSettingsRowPermission:
+			m.ClaudeSettingsPermission = screens.NextClaudePermissionMode(m.ClaudeSettingsPermission)
+		case screens.ClaudeSettingsRowOrchestrator:
+			m.ClaudeSettingsOrchestrator = screens.NextClaudeOrchestratorMode(m.ClaudeSettingsOrchestrator)
+		case screens.ClaudeSettingsRowApply:
+			permission := screens.NormalizeClaudePermissionMode(m.ClaudeSettingsPermission)
+			orchestrator := screens.NormalizeClaudeOrchestratorMode(m.ClaudeSettingsOrchestrator)
+			m.Selection.ClaudePermissionMode = permission
+			m.Selection.ClaudeOrchestratorMode = orchestrator
+			m.PendingSyncOverrides = &model.SyncOverrides{
+				TargetAgents:           []model.AgentID{model.AgentClaudeCode},
+				ClaudePermissionMode:   permission,
+				ClaudeOrchestratorMode: orchestrator,
+			}
+			m = m.withResetSyncState()
+			m.setScreen(ScreenSync)
+		case screens.ClaudeSettingsRowBack:
+			var cmd tea.Cmd
+			m = m.goBack(&cmd)
+			return m, cmd
+		}
+		return m, nil
 	case ScreenUninstallMode:
 		m.refreshUninstallEngramScope()
 		options := screens.UninstallModeOptions()
@@ -4031,6 +4057,8 @@ func (m Model) optionCount() int {
 		return 1
 	case ScreenModelConfig:
 		return len(screens.ModelConfigOptions())
+	case ScreenClaudeSettings:
+		return screens.ClaudeSettingsRowCount
 	case ScreenUninstallMode:
 		return len(screens.UninstallModeOptions()) + 1
 	case ScreenUninstall:
