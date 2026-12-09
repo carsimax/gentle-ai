@@ -44,6 +44,7 @@ func WelcomeOptionsWithShellInstaller(updateResults []update.UpdateResult, updat
 		"Sync configs",
 		"Upgrade + Sync",
 		"Configure models",
+		ClaudeSettingsWelcomeOption,
 		"Manage Custom Agents",
 	}
 
