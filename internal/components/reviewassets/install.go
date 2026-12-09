@@ -262,7 +262,7 @@ func renderNativeAgent(adapter agents.Adapter, name string, opts InstallOptions)
 		content = strings.ReplaceAll(content, "{{ANTIGRAVITY_MODEL}}", amr.AntigravityModelID(opts.AntigravityModelAssignments[phase]))
 	}
 	if cmr, ok := adapter.(claudeModelResolver); ok {
-		assignment := model.ResolveClaudeAssignment(opts.ClaudeModelAssignments, opts.ClaudePhaseAssignments, phase)
+		assignment := model.ResolveClaudeAssignment(opts.ClaudeModelAssignments, opts.ClaudePhaseAssignments, claudeAssignmentKey(opts, phase))
 		content = strings.ReplaceAll(content, "{{CLAUDE_MODEL}}", cmr.ClaudeModelID(assignment.Model))
 		effort := ""
 		if assignment.Effort != model.ClaudeEffortDefault && model.ClaudeEffortAllowedForModel(assignment.Model, assignment.Effort) {
@@ -333,4 +333,23 @@ func replaceJudgmentSection(content, body string) string {
 		return content
 	}
 	return strings.TrimRight(content[:start], "\n") + "\n\n" + heading + "\n\n" + body + "\n\n"
+}
+
+// claudeAssignmentKey maps a review agent file to the key the Claude model
+// picker persists. The picker stores review rows by role ("risk", "refuter"),
+// matching the in-process reviewer, while the managed files are named
+// "review-<role>.md". The role key wins when present; otherwise the file name
+// key is kept so existing "review-<role>" entries still apply.
+func claudeAssignmentKey(opts InstallOptions, phase string) string {
+	role, ok := strings.CutPrefix(phase, "review-")
+	if !ok {
+		return phase
+	}
+	if _, found := opts.ClaudePhaseAssignments[role]; found {
+		return role
+	}
+	if _, found := opts.ClaudeModelAssignments[role]; found {
+		return role
+	}
+	return phase
 }
