@@ -24,7 +24,7 @@ import (
 // development and ship only to runtimes in model.SupportsReceiptDrivenDevelopment.
 // Judgment Day and Kimi's main agent are not RDD and stay where they are.
 var NativeAgentManifest = map[model.AgentID][]string{
-	model.AgentClaudeCode:  {"jd-fix-agent.md", "jd-judge-a.md", "jd-judge-b.md", "review-readability.md", "review-refuter.md", "review-reliability.md", "review-resilience.md", "review-risk.md"},
+	model.AgentClaudeCode:  {"gentle-ai-explore.md", "gentle-ai-verify.md", "gentle-ai-worker.md", "jd-fix-agent.md", "jd-judge-a.md", "jd-judge-b.md", "review-readability.md", "review-refuter.md", "review-reliability.md", "review-resilience.md", "review-risk.md"},
 	model.AgentKiroIDE:     {"jd-fix-agent.md", "jd-judge-a.md", "jd-judge-b.md"},
 	model.AgentCursor:      {"jd-fix-agent.md", "jd-judge-a.md", "jd-judge-b.md"},
 	model.AgentAntigravity: {"jd-fix-agent.md", "jd-judge-a.md", "jd-judge-b.md"},
@@ -241,6 +241,13 @@ func renderNativeAgent(adapter agents.Adapter, name string, opts InstallOptions)
 	if strings.HasPrefix(name, "jd-judge-") {
 		content = replaceJudgmentSection(content, JudgmentDayReviewerContract())
 	}
+	if name == "gentle-ai-verify.md" {
+		method, err := assets.Read("skills/_shared/verify-method.md")
+		if err != nil {
+			return "", fmt.Errorf("read shared verification method: %w", err)
+		}
+		content = strings.ReplaceAll(content, "{{GENTLE_AI_VERIFY_METHOD}}", strings.TrimSpace(method))
+	}
 	phase := strings.TrimSuffix(name, ".md")
 	if kmr, ok := adapter.(kiroModelResolver); ok {
 		alias := model.KiroModelAuto
@@ -335,12 +342,24 @@ func replaceJudgmentSection(content, body string) string {
 	return strings.TrimRight(content[:start], "\n") + "\n\n" + heading + "\n\n" + body + "\n\n"
 }
 
+// claudeODDWorkerClass maps each installed ODD agent to the worker class row
+// the Claude model picker persists; a missing row falls back to General
+// delegation ("default") like the routing table does.
+var claudeODDWorkerClass = map[string]string{
+	"gentle-ai-explore": "odd-explorer",
+	"gentle-ai-worker":  "odd-worker",
+	"gentle-ai-verify":  "odd-verify",
+}
+
 // claudeAssignmentKey maps a review agent file to the key the Claude model
 // picker persists. The picker stores review rows by role ("risk", "refuter"),
 // matching the in-process reviewer, while the managed files are named
 // "review-<role>.md". The role key wins when present; otherwise the file name
 // key is kept so existing "review-<role>" entries still apply.
 func claudeAssignmentKey(opts InstallOptions, phase string) string {
+	if class, ok := claudeODDWorkerClass[phase]; ok {
+		return class
+	}
 	role, ok := strings.CutPrefix(phase, "review-")
 	if !ok {
 		return phase

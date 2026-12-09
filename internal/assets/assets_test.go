@@ -157,8 +157,9 @@ func TestClaudeODDOnlyOrchestrator(t *testing.T) {
 		"{{GENTLE_AI_ODD_SECTION:Delegated Verification Gate (MANDATORY)}}",
 		"Lossless Blocking Prompts", "Gentle AI Provider Defect Handoff",
 		"Native Checking Contract", "Review Execution Contract", "#### Delegation Triggers", // S9 C4 renamed the heading
-		"worker classes, not installed named agents", "Claude ODD worker assignments",
-		"Agent tool `model` and `effort`", "including when to omit `effort`",
+		"installed `gentle-ai-explore` agent", "installed `gentle-ai-worker` agent",
+		"installed `gentle-ai-verify` agent", "Claude ODD worker assignments",
+		"pass that table's `model` and `effort`", "including when to omit `effort`",
 	} {
 		if !strings.Contains(content, required) {
 			t.Errorf("Claude orchestrator missing %q", required)
@@ -169,6 +170,7 @@ func TestClaudeODDOnlyOrchestrator(t *testing.T) {
 		"sdd-verify", "sdd-orchestrator-workflow.md", "optional SDD", "Optional SDD rule",
 		"sdd-model-assignments", "SDD phase", "OpenSpec", "{{GENTLE_AI_RESEARCH_LIFECYCLE}}",
 		"2.1.292", // The routing table owns the effort compatibility rule.
+		"not installed named agents",
 	} {
 		if strings.Contains(content, forbidden) {
 			t.Errorf("Claude orchestrator retains %q", forbidden)
@@ -964,8 +966,8 @@ func TestClaudeEmbeddedAssetLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadDir(claude/agents) error = %v", err)
 	}
-	if len(agentEntries) != 8 {
-		t.Fatalf("claude agents count = %d, want 8 retained review/Judgment Day agents", len(agentEntries))
+	if len(agentEntries) != 11 {
+		t.Fatalf("claude agents count = %d, want 11 ODD worker, review, and Judgment Day agents", len(agentEntries))
 	}
 }
 

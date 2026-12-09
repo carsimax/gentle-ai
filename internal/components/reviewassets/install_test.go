@@ -24,6 +24,7 @@ import (
 // and Kiro receive only Judgment Day, and Kimi keeps its main agent.
 var installedHashes = map[model.AgentID]map[string]string{
 	model.AgentClaudeCode: {
+		"gentle-ai-explore.md": "002133d1a37c55041951d9c7344551609ca5290ecd84ab90a4b870c96b020b39", "gentle-ai-verify.md": "272392c6a68488fc58ff6f8cd713485bef14e40a2460cd42d951b5d6ec84891a", "gentle-ai-worker.md": "7a0faa2b6b0dafe06786601064375e321f9fdff2d792fcd8953aa8c22ce75712",
 		"jd-fix-agent.md": "dabc4eec0f53ce13f7ee6849ff324b570c6c9b23cbf07e185b02a5350c2b3054", "jd-judge-a.md": "dbafe28fd5edc2c17ed5a2740c0eddd3c9f63243e7fae0f57341df073b6c1481", "jd-judge-b.md": "cade29de02c602dd316e20fc77a0756d2be136c6538f520a16c070ffc90e3d62", "review-readability.md": "40659de8f1a8d96ed164daeddf8980230f490f7766703c920ce2e238ef9d6d2d", "review-refuter.md": "fa58bacaa0af136963db25d25abe7fccad91a87f3454024f3d283339308976db", "review-reliability.md": "7019b0424634f509387861c3aa9c8bc83fbb4a36188721862336d874a548ed0a", "review-resilience.md": "e773341fb7a36cb0a0beaca08d3f840b09c0758302def379f6079f0fcba47838", "review-risk.md": "330cd9bb9a6233bc997ff00cb03cb8874a214b12924df06308071f6cc8f99b90",
 	},
 	model.AgentKimi: {
@@ -177,8 +178,8 @@ func TestInstalledNativeAgentParity(t *testing.T) {
 		})
 		count += len(expected)
 	}
-	if count != 12 {
-		t.Fatalf("fixture has %d paths, want 12", count)
+	if count != 15 {
+		t.Fatalf("fixture has %d paths, want 15", count)
 	}
 }
 

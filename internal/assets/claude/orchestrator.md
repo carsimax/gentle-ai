@@ -48,7 +48,7 @@ Core principle: **does this inflate the parent context without need?** If yes, u
 
 Use Claude Code's native Agent/Task mechanism for delegated-direct work. Summarize any needed handoff explicitly.
 
-`odd-explorer`, `odd-worker`, and `odd-verify` are worker classes, not installed named agents. Follow the Claude ODD worker assignments table for Agent tool `model` and `effort`, including when to omit `effort`.
+Route read-only mapping to the installed `gentle-ai-explore` agent, bounded implementation to the installed `gentle-ai-worker` agent, and read-only technical verification to the installed `gentle-ai-verify` agent, by Agent `subagent_type`. They carry the `odd-explorer`, `odd-worker`, and `odd-verify` rows of the Claude ODD worker assignments table in their frontmatter; when one is unavailable, use a general agent and pass that table's `model` and `effort`, including when to omit `effort`.
 
 Pass the authorized edit surfaces, acceptance criteria, the applicable test-first policy and runner from `## Implementation Routing`, applicable verification commands, and relevant prior context explicitly to bounded implementation workers. Workers preserve unrelated working-tree changes and return observed outcomes and checks.
 
