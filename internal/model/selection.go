@@ -107,4 +107,5 @@ type SyncOverrides struct {
 	CodexPhaseModelAssignments       map[string]string                // nil = no override (partial sync); non-nil empty = clear (preset selected); non-nil non-empty = custom per-phase assignments
 	SDDMode                          SDDModeID                        // "" = no override; when non-empty, overrides the sync's default SDD mode
 	StrictTDD                        *bool                            // nil = no override; non-nil = override strict TDD mode
+	ClaudeOrchestratorMode           ClaudeOrchestratorMode           // "" = no override (keep persisted); organic|full-delegation = explicit choice
 }

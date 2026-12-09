@@ -108,6 +108,18 @@ type ClaudeModelPickerState struct {
 
 	// SelectedPhase is the phase currently being edited in model/effort sub-screens.
 	SelectedPhase string
+
+	// WorkflowMode is the orchestrator workflow mode shown on the preset list.
+	// Empty renders as organic; the parent TUI owns the value.
+	WorkflowMode model.ClaudeOrchestratorMode
+}
+
+// ClaudeWorkflowModeLabel returns the one-line workflow mode description.
+func ClaudeWorkflowModeLabel(mode model.ClaudeOrchestratorMode) string {
+	if mode == model.ClaudeOrchestratorFullDelegation {
+		return "Workflow: full delegation — every change goes to gentle-ai-worker"
+	}
+	return "Workflow: organic — the orchestrator may implement inline"
 }
 
 // NewClaudeModelPickerState returns the initial picker state: balanced preset selected.
@@ -400,6 +412,8 @@ func renderPresetList(state ClaudeModelPickerState, cursor int) string {
 	b.WriteString(styles.TitleStyle.Render("Claude Model Assignments"))
 	b.WriteString("\n")
 	b.WriteString(styles.SubtextStyle.Render("Current: " + string(state.Preset)))
+	b.WriteString("\n")
+	b.WriteString(styles.SubtextStyle.Render(ClaudeWorkflowModeLabel(state.WorkflowMode)))
 	b.WriteString("\n\n")
 	b.WriteString(styles.SubtextStyle.Render("Choose how Claude models are assigned to ODD and review roles:"))
 	b.WriteString("\n\n")
@@ -414,7 +428,7 @@ func renderPresetList(state ClaudeModelPickerState, cursor int) string {
 	b.WriteString("\n")
 	b.WriteString(renderOptions([]string{"← Back"}, cursor-len(claudePresetOrder)))
 	b.WriteString("\n")
-	b.WriteString(styles.HelpStyle.Render("j/k: navigate • enter: select • esc: back"))
+	b.WriteString(styles.HelpStyle.Render("j/k: navigate • enter: select • w: workflow mode • esc: back"))
 
 	return b.String()
 }

@@ -921,6 +921,9 @@ func applyOverrides(selection *model.Selection, overrides *model.SyncOverrides) 
 		selection.ClaudePhaseAssignments = overrides.ClaudePhaseAssignments
 		selection.ClaudeModelAssignments = nil
 	}
+	if overrides.ClaudeOrchestratorMode != "" {
+		selection.ClaudeOrchestratorMode = overrides.ClaudeOrchestratorMode
+	}
 	if overrides.KiroModelAssignments != nil {
 		selection.KiroModelAssignments = overrides.KiroModelAssignments
 	}

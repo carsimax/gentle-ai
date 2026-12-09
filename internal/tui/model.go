@@ -944,6 +944,8 @@ func NewModel(detection system.DetectionResult, version string, installState ...
 		// The persisted tier is both the pre-selection and what Gentle manages.
 		CodexServiceTier:        validCodexServiceTier(s.CodexServiceTier),
 		CodexManagedServiceTier: validCodexServiceTier(s.CodexServiceTier),
+		// Saved full-delegation shows in the Claude picker; "" keeps organic.
+		ClaudeOrchestratorMode: s.ClaudeOrchestratorMode,
 	}
 
 	return Model{
@@ -1566,7 +1568,9 @@ func (m Model) View() string {
 	case ScreenPreset:
 		return screens.RenderPreset(m.Selection.Preset, m.Cursor)
 	case ScreenClaudeModelPicker:
-		return screens.RenderClaudeModelPicker(m.ClaudeModelPicker, m.Cursor, m.Height)
+		picker := m.ClaudeModelPicker
+		picker.WorkflowMode = m.Selection.ClaudeOrchestratorMode
+		return screens.RenderClaudeModelPicker(picker, m.Cursor, m.Height)
 	case ScreenKiroModelPicker:
 		return screens.RenderKiroModelPicker(m.KiroModelPicker, m.Cursor)
 	case ScreenAntigravityModelPicker:
@@ -1690,6 +1694,17 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if m.Screen == ScreenClaudeModelPicker && keyStr == "w" && !m.ClaudeModelPicker.InCustomMode {
+		// Toggle the Claude orchestrator workflow mode. Organic is stored
+		// explicitly so choosing it clears a saved full-delegation.
+		if m.Selection.ClaudeOrchestratorMode == model.ClaudeOrchestratorFullDelegation {
+			m.Selection.ClaudeOrchestratorMode = model.ClaudeOrchestratorOrganic
+		} else {
+			m.Selection.ClaudeOrchestratorMode = model.ClaudeOrchestratorFullDelegation
+		}
+		return m, nil
+	}
+
 	if m.Screen == ScreenClaudeModelPicker {
 		wasInCustomMode := m.ClaudeModelPicker.InCustomMode
 		previousMode := m.ClaudeModelPicker.Mode
@@ -1710,6 +1725,7 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 						TargetAgents:           []model.AgentID{model.AgentClaudeCode},
 						ClaudeModelAssignments: claudePhaseAssignmentsToLegacy(updated),
 						ClaudePhaseAssignments: updated,
+						ClaudeOrchestratorMode: m.Selection.ClaudeOrchestratorMode,
 					}
 					m = m.withResetSyncState()
 					m.setScreen(ScreenSync)
