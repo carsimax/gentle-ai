@@ -133,6 +133,8 @@ func RunArgs(args []string, stdout io.Writer) error {
 			return cli.RunCodeGraph(args[1:], stdout)
 		case "telemetry":
 			return cli.RunTelemetry(args[1:], stdout)
+		case "claude-guard":
+			return cli.RunClaudeGuard(args[1:], os.Stdin, stdout)
 		case "review":
 			// The kill switch must stay reachable even when review authority
 			// itself is disabled, so it is dispatched ahead of the facade.
@@ -730,7 +732,7 @@ func tuiExecuteWithSDK(
 			installState.Persona = string(selection.Persona)
 			installState.RecordClaudeOrchestratorMode(selection.ClaudeOrchestratorMode)
 			installState.RecordClaudePermissionMode(selection.ClaudePermissionMode)
-			installState.SetSelection(selection)
+			installState.SetSelection(cli.PersistableSelection(selection))
 			if backgroundPersist != "" {
 				installState.BackgroundIntent = backgroundPersist
 			}
@@ -934,6 +936,7 @@ func applyOverrides(selection *model.Selection, overrides *model.SyncOverrides) 
 		// this run even when the persisted selection lacks it.
 		if !selection.HasComponent(model.ComponentPermission) {
 			selection.Components = append(selection.Components, model.ComponentPermission)
+			selection.PermissionClaudeOnly = true
 		}
 	}
 	if overrides.KiroModelAssignments != nil {

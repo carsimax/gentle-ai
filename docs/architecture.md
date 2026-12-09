@@ -27,6 +27,7 @@ internal/
     engram/  skills/  mcp/  persona/  theme/  permissions/  gga/
     agentguidance/         Always-installed routing guidance projected into every agent
     agenthooks/            Runtime hook installation independent of optional components
+    claudeguard/           Lexical destructive-command guard for the Claude Code yolo permission mode
     antigravityrules/      Antigravity guidance published as size-capped agy rule files
     geminimodules/         Gemini CLI guidance published as modules GEMINI.md imports
     telemetryruntime/      Native runtime telemetry event adapters and managed hooks

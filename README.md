@@ -328,6 +328,7 @@ Then use your agent normally. Your configs are snapshotted before every write, a
 | **[Review](docs/review-integration.md)** · **[Architecture](docs/architecture/organic-rdd.md)** | The RDD contract, lifecycle and threat model |
 | **[Engram](docs/engram.md)** · **[Components](docs/components.md)** | Memory commands, skills, presets and personas |
 | **[Contributing](CONTRIBUTING.md)** · **[Codebase Guide](docs/CODEBASE-GUIDE.md)** | Extend or contribute |
+| **[Claude permission modes](docs/claude-permission-modes.md)** | yolo, super-yolo and chuck-norris for Claude Code |
 | **[Telemetry](docs/telemetry.md)** | What we count, and how to turn it off |
 
 <div align="right"><a href="#top">Back to top</a></div>

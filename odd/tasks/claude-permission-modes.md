@@ -21,9 +21,9 @@ Branch: `feat/claude-permission-modes`. Delivery: ask-on-risk. Runner: `go test 
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1 (super-yolo, chuck-norris), S2, S4 (flag docs) | delegated (full-delegation mode) | pending | |
-| T2 | S1 (yolo guard subcommand + hook install/remove), S2 (uninstall), S4 | delegated, continues T1 writer | pending | |
-| T3 | S3, S4 (TUI docs) | delegated | pending | |
+| T1 | S1 (super-yolo, chuck-norris), S2, S4 (flag docs) | delegated (full-delegation mode) | done | 2e4347628 |
+| T2 | S1 (yolo guard subcommand + hook install/remove), S2 (uninstall), S4 | delegated, continues T1 writer | done | see L6 |
+| T3 | S3, S4 (TUI docs) | delegated, parallel with T2 (disjoint surfaces) | done | d9b616223 |
 
 Risk: item 2 (security: permissions/guards) and item 3 (config format: new state field, TUI key `w` removed) → independent verifier at feature end.
 
@@ -32,3 +32,6 @@ Risk: item 2 (security: permissions/guards) and item 3 (config format: new state
 - L1 (2026-12-09, user): "Podemos hacer el modo yolo y super yolo desde la tui?. ademas añador un tercero que sea un modo sin bloqueos y guards (seria el modo chuck norris)"
 - L2 (2026-12-09, user): "Si me parece bien y eso ponlo en un nueva entrada del tui, aprovecha y mete ahi el modo del orquestador que hicimos antes para que sea mas ubicable las funsioines que estamos havciendo nosotros"
 - L3: Explorer map: overlay merge `permissions/inject.go:191` (seeds deny only when absent; arrays replaced); hooks writer `agenthooks/claude.go:13`; orchestrator-mode plumbing `model/types.go:232`, `state/state.go:171,345,365`, `cli/install.go`, `cli/sync.go`, `cli/validate.go:101`, `cli/run.go:5266`, `app/app.go:924,977`; TUI welcome `screens/welcome.go:31`, `tui/model.go:~2140,1697,1708`; uninstall `uninstall/service.go:1235`; legacy PreToolUse retire `legacyassets/claude_hook.go:32` (new hook must not match it).
+- L4: T1 done (2e4347628). Focused model/state/permissions/cli tests green; full ./internal/cli passed except one self-inflicted test, fixed and rerun focused. Gap carried to T2: explicit --permission-mode forced permissions for all agents; restrict to Claude.
+- L5: T3 done (d9b616223). Verified on an isolated `git archive HEAD` copy: go build ./... ok, go test ./internal/tui/... ok (the live tree failed only from T2's in-progress sync.go). Surface extended to 3 index-only test files (custom_agents, shell_install, shell_original_ui).
+- L6: T2 done. Guard `gentle-ai claude-guard pre-tool-use` (internal/components/claudeguard), PreToolUse hook only in yolo, uninstall removes it, explicit --permission-mode now forces permissions for Claude only (Selection.PermissionClaudeOnly, not persisted). Full ./internal/cli run: one refusal-wording failure, fixed and rerun focused. Parent probe: force push → deny.

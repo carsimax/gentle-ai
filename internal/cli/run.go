@@ -380,7 +380,7 @@ func RunPreparedInstall(prepared PreparedInstall, detection system.DetectionResu
 	}
 	newState.RecordClaudeOrchestratorMode(input.Selection.ClaudeOrchestratorMode)
 	newState.RecordClaudePermissionMode(input.Selection.ClaudePermissionMode)
-	newState.SetSelection(input.Selection)
+	newState.SetSelection(PersistableSelection(input.Selection))
 	if background.Persist != "" {
 		newState.BackgroundIntent = background.Persist
 	}
@@ -3618,11 +3618,17 @@ func (s componentApplyStep) Run() error {
 		return nil
 	case model.ComponentPermission:
 		for _, adapter := range adapters {
+			if s.selection.PermissionClaudeOnly && adapter.Agent() != model.AgentClaudeCode {
+				continue
+			}
 			var err error
 			if adapter.Agent() == model.AgentOpenCode {
 				_, err = permissions.InjectAtPath(openCodeLoadedSettingsPath(s.homeDir, s.workspaceDir, adapter), adapter)
 			} else {
 				_, err = permissions.InjectWithMode(s.homeDir, adapter, s.selection.ClaudePermissionMode, persistedClaudePermissionMode(s.homeDir))
+			}
+			if err == nil {
+				_, err = agenthooks.SetClaudeGuardHook(s.homeDir, adapter, s.selection.ClaudePermissionMode == model.ClaudePermissionYolo)
 			}
 			if err != nil {
 				return fmt.Errorf("inject permissions for %q: %w", adapter.Agent(), err)
@@ -4558,6 +4564,9 @@ func componentPathsWithWorkspaceScoped(homeDir, workspaceDir string, scope Insta
 				}
 			}
 		case model.ComponentPermission:
+			if selection.PermissionClaudeOnly && adapter.Agent() != model.AgentClaudeCode {
+				continue
+			}
 			p := permissions.TargetPath(homeDir, adapter)
 			if adapter.Agent() == model.AgentOpenCode {
 				p = openCodeLoadedSettingsPath(homeDir, workspaceDir, adapter)
@@ -5297,4 +5306,23 @@ func persistedClaudePermissionMode(homeDir string) model.ClaudePermissionMode {
 		return ""
 	}
 	return persisted.ClaudePermissionMode
+}
+
+// PersistableSelection returns the selection to save in install state. A
+// permissions component added only for an explicit permission mode is a
+// one-run effect, so it is not saved: a later plain sync must not start
+// configuring permissions (or other agents) because of it.
+func PersistableSelection(selection model.Selection) model.Selection {
+	if !selection.PermissionClaudeOnly {
+		return selection
+	}
+	components := make([]model.ComponentID, 0, len(selection.Components))
+	for _, component := range selection.Components {
+		if component != model.ComponentPermission {
+			components = append(components, component)
+		}
+	}
+	selection.Components = components
+	selection.PermissionClaudeOnly = false
+	return selection
 }

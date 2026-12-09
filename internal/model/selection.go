@@ -24,6 +24,7 @@ type Selection struct {
 	CommunityTools                   []CommunityToolID                // optional cross-agent community tools/plugins
 	ClaudeOrchestratorMode           ClaudeOrchestratorMode           // "" = not chosen (keep persisted); organic|full-delegation
 	ClaudePermissionMode             ClaudePermissionMode             // "" = not chosen (keep persisted); yolo|super-yolo|chuck-norris
+	PermissionClaudeOnly             bool                             // permissions component was added only for an explicit permission mode: apply it to Claude Code alone
 }
 
 func (s Selection) HasCommunityTool(tool CommunityToolID) bool {
