@@ -3039,3 +3039,16 @@ func TestTuiSyncClaudePermissionModeWritesAndPersists(t *testing.T) {
 		t.Fatalf("super-yolo: state %q, deny hits %d", s.ClaudePermissionMode, denyCount())
 	}
 }
+
+func TestApplyOverridesPermissionModeIsClaudeOnlyUnlessComponentAlreadySelected(t *testing.T) {
+	forced := model.Selection{Components: []model.ComponentID{model.ComponentPersona}}
+	applyOverrides(&forced, &model.SyncOverrides{ClaudePermissionMode: model.ClaudePermissionYolo})
+	if !forced.PermissionClaudeOnly || !forced.HasComponent(model.ComponentPermission) {
+		t.Fatalf("forced selection = %+v; want permissions component marked Claude-only", forced)
+	}
+	selected := model.Selection{Components: []model.ComponentID{model.ComponentPermission}}
+	applyOverrides(&selected, &model.SyncOverrides{ClaudePermissionMode: model.ClaudePermissionYolo})
+	if selected.PermissionClaudeOnly {
+		t.Fatal("an already selected permissions component must keep applying to every agent")
+	}
+}

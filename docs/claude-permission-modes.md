@@ -1,0 +1,62 @@
+# Claude Code permission modes
+
+Gentle AI configures Claude Code permissions in one of three modes. The mode is a
+global setting written to `~/.claude/settings.json`; it is not per session or per
+project.
+
+| Mode | What it does |
+| --- | --- |
+| `super-yolo` (default) | `defaultMode: bypassPermissions` plus the Gentle AI deny list (catastrophic `rm`, `.env`, SSH, cloud credentials, keychains, `*.pem`, `*.key`, `secrets/`). This is the behavior of every earlier release; existing installs see no change. |
+| `yolo` | Everything in `super-yolo`, plus a `PreToolUse` hook (matcher `Bash`) that runs `gentle-ai claude-guard pre-tool-use` and asks or denies recognized destructive commands. |
+| `chuck-norris` | `bypassPermissions` with none of the Gentle AI deny entries and no guard hook. Entries you added yourself stay. |
+
+## Choosing a mode
+
+```bash
+gentle-ai install --permission-mode yolo
+gentle-ai sync --permission-mode chuck-norris
+gentle-ai sync                       # keeps the saved mode
+```
+
+An explicit `--permission-mode` applies the permissions component for that run
+even if the preset or `--include-permissions` does not include it. The mode is
+saved as `claude_permission_mode` in the install state; `super-yolo` is the
+default and is not stored. Invalid values are rejected before any file is written.
+
+Switching modes:
+
+- Leaving `chuck-norris` re-adds the missing Gentle AI deny entries (union, no
+  duplicates; your own entries are kept).
+- Anything other than `yolo` removes exactly the guard hook entry and keeps every
+  other hook. `gentle-ai uninstall` also removes it.
+
+## What the `yolo` guard decides
+
+The guard reads the Claude Code hook payload and answers with a
+`permissionDecision` of `ask` (Claude prompts you) or `deny` (the command is
+blocked). Anything it does not recognize produces no output, so Claude proceeds
+normally. Malformed input never breaks a session.
+
+`ask`:
+
+- recursive `rm` (`-r`, `-R`, `-rf`, `--recursive`)
+- `find ... -delete`
+- SQL `DROP`, `TRUNCATE`, and `DELETE FROM` without `WHERE` run through `psql`, `mysql`, `mariadb` or `sqlite3`
+- `git branch -D`, `git checkout -- ...`, `git restore`, `git stash drop|clear`
+- `npm|pnpm|yarn publish`
+
+`deny`:
+
+- `git reset --hard`
+- `git clean -f` (any forced clean)
+- force push: `--force`, `-f`, `--force-with-lease`, or a `+ref` refspec
+
+Ordinary commits, non-force pushes and PR creation pass. A deny in any part of a
+compound command wins over an ask.
+
+## Limits
+
+- The setting is global: it applies to every Claude Code session and project on the machine, not one session.
+- Claude Code keeps its own safety net for catastrophic `rm` even in `chuck-norris`.
+- `chuck-norris` exposes `.env` files, SSH keys and cloud credentials to the agent, because the deny entries that protected them are gone.
+- The guard is lexical: it splits commands on `&&`, `||`, `;`, `|` and newlines and inspects words. It is not a sandbox; indirection such as scripts, variables or encoded commands is not analyzed.

@@ -114,8 +114,10 @@ func NormalizeInstallFlags(flags InstallFlags, detection system.DetectionResult)
 		selection.ClaudePermissionMode = mode
 		// An explicit permission mode applies the permissions component even
 		// when the preset or component list lacks it.
+		// Other agents keep their prior include-permissions behavior.
 		if !selection.HasComponent(model.ComponentPermission) {
 			selection.Components = append(selection.Components, model.ComponentPermission)
+			selection.PermissionClaudeOnly = true
 		}
 	}
 

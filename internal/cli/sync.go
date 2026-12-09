@@ -21,6 +21,7 @@ import (
 	opencodeagent "github.com/gentleman-programming/gentle-ai/v5/internal/agents/opencode"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/backup"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/agentguidance"
+	"github.com/gentleman-programming/gentle-ai/v5/internal/components/agenthooks"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/communitytool"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/engram"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/filemerge"
@@ -337,7 +338,9 @@ func BuildSyncSelection(flags SyncFlags, agentIDs []model.AgentID) model.Selecti
 	}
 
 	// An explicit permission mode applies the permissions component for this run.
-	if flags.IncludePermissions || flags.ClaudePermissionMode != "" {
+	// Only Claude Code is configured by a mode-forced component.
+	claudeOnly := !flags.IncludePermissions && flags.ClaudePermissionMode != ""
+	if flags.IncludePermissions || claudeOnly {
 		components = append(components, model.ComponentPermission)
 	}
 	if flags.IncludeTheme {
@@ -360,6 +363,7 @@ func BuildSyncSelection(flags SyncFlags, agentIDs []model.AgentID) model.Selecti
 		Skills:                 skillIDs,
 		ClaudeOrchestratorMode: model.ClaudeOrchestratorMode(flags.ClaudeOrchestratorMode),
 		ClaudePermissionMode:   model.ClaudePermissionMode(flags.ClaudePermissionMode),
+		PermissionClaudeOnly:   claudeOnly,
 		// Preset is set to full-gentleman so selectedSkillIDs() returns the
 		// correct default skill set when no explicit skills are provided.
 		Preset: model.PresetFullGentleman,
@@ -412,9 +416,14 @@ func RestorePersistedSelection(selection *model.Selection, persisted state.Insta
 		selection.Skills = explicit.Skills
 		setSelectionComponent(selection, model.ComponentSkills, true, true)
 	}
-	setSelectionComponent(selection, model.ComponentPermission,
-		flags.permissionsSet || flags.ClaudePermissionMode != "",
-		flags.IncludePermissions || flags.ClaudePermissionMode != "")
+	setSelectionComponent(selection, model.ComponentPermission, flags.permissionsSet, flags.IncludePermissions)
+	// An explicit mode applies permissions for this run; when that is the only
+	// reason the component is present, it reaches Claude Code alone.
+	selection.PermissionClaudeOnly = false
+	if flags.ClaudePermissionMode != "" && !selection.HasComponent(model.ComponentPermission) {
+		selection.Components = append(selection.Components, model.ComponentPermission)
+		selection.PermissionClaudeOnly = true
+	}
 	setSelectionComponent(selection, model.ComponentTheme, flags.themeSet, flags.IncludeTheme)
 }
 
@@ -1654,12 +1663,23 @@ func (s componentSyncStep) Run() error {
 	case model.ComponentPermission:
 		// Opt-in only — reached when --include-permissions is set.
 		for _, adapter := range adapters {
+			if s.selection.PermissionClaudeOnly && adapter.Agent() != model.AgentClaudeCode {
+				continue
+			}
 			var res permissions.InjectionResult
 			var err error
 			if adapter.Agent() == model.AgentOpenCode {
 				res, err = permissions.InjectAtPath(syncOpenCodeSettingsPath(s.homeDir, s.workspaceDir, s.scope, adapter), adapter)
 			} else {
 				res, err = permissions.InjectWithMode(s.homeDir, adapter, s.selection.ClaudePermissionMode, persistedClaudePermissionMode(s.homeDir))
+			}
+			if err == nil {
+				var hookRes agenthooks.Result
+				hookRes, err = agenthooks.SetClaudeGuardHook(s.homeDir, adapter, s.selection.ClaudePermissionMode == model.ClaudePermissionYolo)
+				if hookRes.Changed && !res.Changed {
+					res.Changed = true
+					res.Files = append(res.Files, hookRes.Files...)
+				}
 			}
 			if err != nil {
 				return fmt.Errorf("sync permissions for %q: %w", adapter.Agent(), err)
