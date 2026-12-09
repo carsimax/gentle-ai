@@ -44,7 +44,7 @@ func readClaudeSettings(t *testing.T, home string) string {
 
 func TestYoloModeInstallsAndRemovesGuardHookKeepingRetainedHooks(t *testing.T) {
 	home := stubClaudeModeHome(t)
-	const guard = "gentle-ai claude-guard pre-tool-use"
+	const guard = "claude-guard pre-tool-use"
 
 	claudeModeInstall(t, "--permission-mode", "yolo")
 	settings := readClaudeSettings(t, home)

@@ -3,15 +3,55 @@ package agenthooks
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/gentleman-programming/gentle-ai/v5/internal/agents"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/filemerge"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/model"
 )
 
-// ClaudeGuardCommand is the PreToolUse hook command of the yolo permission
-// mode. It is built like the other retained hooks: the bare binary name.
+// ClaudeGuardCommand is the bare-name form of the PreToolUse hook command of
+// the yolo permission mode. It is only used when no absolute binary path can
+// be resolved, and it is what earlier versions installed.
 const ClaudeGuardCommand = "gentle-ai claude-guard pre-tool-use"
+
+const claudeGuardCommandSuffix = "claude-guard pre-tool-use"
+
+// guardBinaryPath resolves the gentle-ai binary the hook should run. A bare
+// name fails open when the hook shell's PATH lacks gentle-ai, so prefer an
+// absolute path: the stable PATH entry (for example a package-manager
+// symlink), else the running executable. Tests replace it.
+var guardBinaryPath = func() string {
+	if found, err := exec.LookPath("gentle-ai"); err == nil {
+		if abs, err := filepath.Abs(found); err == nil {
+			return abs
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		return exe
+	}
+	return ""
+}
+
+// claudeGuardCommand builds the hook command recorded at sync time.
+func claudeGuardCommand() string {
+	bin := guardBinaryPath()
+	if bin == "" {
+		return ClaudeGuardCommand
+	}
+	if strings.ContainsAny(bin, " \t") {
+		bin = `"` + bin + `"`
+	}
+	return bin + " " + claudeGuardCommandSuffix
+}
+
+// IsClaudeGuardCommand reports whether command is the yolo guard hook invoked
+// through any gentle-ai path (bare name, absolute, or quoted).
+func IsClaudeGuardCommand(command string) bool {
+	return strings.HasSuffix(command, " "+claudeGuardCommandSuffix)
+}
 
 // SetClaudeGuardHook adds (enabled) or removes (disabled) the yolo guard hook
 // entry in hooks.PreToolUse of the Claude Code settings. Adding is idempotent;
@@ -59,11 +99,14 @@ func SetClaudeGuardHook(homeDir string, adapter agents.Adapter, enabled bool) (R
 		return Result{}, fmt.Errorf("Claude settings %q has unsupported hooks.PreToolUse shape: want array", path)
 	}
 	if enabled {
-		if claudeHookListContains(list, ClaudeGuardCommand) {
+		command := claudeGuardCommand()
+		if existing := claudeGuardHookCommands(list); len(existing) == 1 && existing[0] == command {
 			return Result{Files: []string{path}}, nil
 		}
-		hook := map[string]any{"type": "command", "command": ClaudeGuardCommand, "timeout": 10}
-		hooks["PreToolUse"] = append(list, map[string]any{"matcher": "Bash", "hooks": []any{hook}})
+		// Replace any other form (bare name, old path) with exactly one entry.
+		kept, _ := withoutClaudeGuardHook(list)
+		hook := map[string]any{"type": "command", "command": command, "timeout": 10}
+		hooks["PreToolUse"] = append(kept, map[string]any{"matcher": "Bash", "hooks": []any{hook}})
 	} else {
 		kept, removed := withoutClaudeGuardHook(list)
 		if !removed {
@@ -98,7 +141,7 @@ func withoutClaudeGuardHook(groups []any) ([]any, bool) {
 		}
 		remaining := make([]any, 0, len(hooks))
 		for _, hook := range hooks {
-			if h, ok := hook.(map[string]any); ok && h["command"] == ClaudeGuardCommand {
+			if h, ok := hook.(map[string]any); ok && IsClaudeGuardCommand(guardCommandOf(h)) {
 				removed = true
 				continue
 			}
@@ -115,4 +158,25 @@ func withoutClaudeGuardHook(groups []any) ([]any, bool) {
 		kept = append(kept, entry)
 	}
 	return kept, removed
+}
+
+func claudeGuardHookCommands(groups []any) []string {
+	var commands []string
+	for _, group := range groups {
+		entry, _ := group.(map[string]any)
+		hooks, _ := entry["hooks"].([]any)
+		for _, hook := range hooks {
+			if h, ok := hook.(map[string]any); ok {
+				if command, _ := h["command"].(string); IsClaudeGuardCommand(command) {
+					commands = append(commands, command)
+				}
+			}
+		}
+	}
+	return commands
+}
+
+func guardCommandOf(hook map[string]any) string {
+	command, _ := hook["command"].(string)
+	return command
 }

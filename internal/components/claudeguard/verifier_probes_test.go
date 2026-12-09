@@ -75,3 +75,19 @@ func TestVerifierProbes(t *testing.T) {
 		})
 	}
 }
+
+func TestHereStringIsNotAHeredoc(t *testing.T) {
+	for _, tt := range []struct {
+		command string
+		want    Decision
+	}{
+		{"cat <<< \"x\"\nrm -rf y", Ask},
+		{"cat <<< x", None},
+		{"cat <<< x\nls", None},
+		{"cat <<EOF\nrm -rf x\nEOF", None},
+	} {
+		if got, reason := Classify(tt.command); got != tt.want {
+			t.Fatalf("Classify(%q) = %q (%s); want %q", tt.command, got, reason, tt.want)
+		}
+	}
+}

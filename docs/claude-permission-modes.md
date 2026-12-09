@@ -55,9 +55,14 @@ normally. Malformed input never breaks a session.
 Ordinary commits, non-force pushes and PR creation pass, and here-document bodies fed to data commands such as `cat` are not treated as commands. A deny in any part of a
 compound command wins over an ask.
 
+## The hook's binary path
+
+When `gentle-ai sync` or `install` adds the `yolo` hook, it records the absolute path of the gentle-ai binary (the one found on `PATH`, else the running executable), quoted if it contains spaces. A bare name would silently stop guarding whenever the hook shell's `PATH` lacks gentle-ai. Running sync again replaces an older bare-name or other-path entry with exactly one entry for the current path. If you move or remove the binary, the guard is disabled silently, because Claude Code treats a failing hook as non-blocking; re-run `gentle-ai sync` after moving it. Hooks that were not installed through a gentle-ai path ending in `claude-guard pre-tool-use` are never touched.
+
 ## Limits
 
 - The setting is global: it applies to every Claude Code session and project on the machine, not one session.
 - Claude Code keeps its own safety net for catastrophic `rm` even in `chuck-norris`.
 - `chuck-norris` exposes `.env` files, SSH keys and cloud credentials to the agent, because the deny entries that protected them are gone.
+- A payload too large to read (over 1 MiB) is asked about rather than waved through.
 - The guard is lexical: it splits commands on `&&`, `||`, `;`, `|` and newlines and inspects words. It is not a sandbox; indirection such as scripts, variables or encoded commands is not analyzed.

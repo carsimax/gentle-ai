@@ -94,7 +94,7 @@ func splitSegments(command string) [][]string {
 	for i := 0; i < len(runes); i++ {
 		c := runes[i]
 		switch {
-		case c == '<' && i+1 < len(runes) && runes[i+1] == '<' && (i+2 >= len(runes) || runes[i+2] != '<'):
+		case c == '<' && i+1 < len(runes) && runes[i+1] == '<' && (i+2 >= len(runes) || runes[i+2] != '<') && (i == 0 || runes[i-1] != '<'):
 			flushWord()
 			j := i + 2
 			strip := j < len(runes) && runes[j] == '-'
