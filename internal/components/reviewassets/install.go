@@ -351,8 +351,9 @@ var claudeODDWorkerClass = map[string]string{
 	"gentle-ai-verify":  "odd-verify",
 }
 
-// claudeAssignmentKey maps a review agent file to the key the Claude model
-// picker persists. The picker stores review rows by role ("risk", "refuter"),
+// claudeAssignmentKey maps a managed agent file to the key the Claude model
+// picker persists. ODD agents use their worker class row (claudeODDWorkerClass).
+// The picker stores review rows by role ("risk", "refuter"),
 // matching the in-process reviewer, while the managed files are named
 // "review-<role>.md". The role key wins when present; otherwise the file name
 // key is kept so existing "review-<role>" entries still apply.
