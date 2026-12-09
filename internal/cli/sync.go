@@ -61,11 +61,16 @@ type SyncFlags struct {
 
 	PiBackgroundSubagents    string
 	PiBackgroundSubagentsSet bool
-	skillsSet                bool
-	sddModeSet               bool
-	strictTDDSet             bool
-	permissionsSet           bool
-	themeSet                 bool
+
+	// ClaudeOrchestratorMode is the validated --orchestrator-mode value
+	// ("" when the flag was not passed).
+	ClaudeOrchestratorMode string
+
+	skillsSet      bool
+	sddModeSet     bool
+	strictTDDSet   bool
+	permissionsSet bool
+	themeSet       bool
 }
 
 // SyncResult holds the outcome of a sync execution.
@@ -182,6 +187,7 @@ func ParseSyncFlags(args []string) (SyncFlags, error) {
 	// (undefined flag, bad value, or -h/--help itself), so capturing
 	// fs.Output() gives the exact registered-flag list without hand-listing
 	// it anywhere that could drift.
+	orchestratorModeSet := false
 	var usage bytes.Buffer
 	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
 	fs.SetOutput(&usage)
@@ -195,6 +201,7 @@ func ParseSyncFlags(args []string) (SyncFlags, error) {
 	fs.StringVar(&opts.Scope, "scope", "", "sync scope: global (default) or workspace — env: GENTLE_AI_INSTALL_SCOPE")
 	fs.StringVar(&opts.OpenCodeBackgroundSubagents, "opencode-background-subagents", "", "--opencode-background-subagents=auto|on|off; env: GENTLE_AI_OPENCODE_BACKGROUND_SUBAGENTS; eligible versions use a managed launcher")
 	fs.StringVar(&opts.PiBackgroundSubagents, "pi-background-subagents", "", "--pi-background-subagents=auto|on|off; env: GENTLE_AI_PI_BACKGROUND_SUBAGENTS; the resolved policy is projected for gentle-pi")
+	fs.StringVar(&opts.ClaudeOrchestratorMode, "orchestrator-mode", "", "--orchestrator-mode organic|full-delegation; Claude Code orchestrator workflow mode (saved in state)")
 	fs.BoolVar(&opts.DryRun, "dry-run", false, "preview plan without executing")
 
 	if err := fs.Parse(args); err != nil {
@@ -225,8 +232,15 @@ func ParseSyncFlags(args []string) (SyncFlags, error) {
 			opts.OpenCodeBackgroundSubagentsSet = true
 		case "pi-background-subagents":
 			opts.PiBackgroundSubagentsSet = true
+		case "orchestrator-mode":
+			orchestratorModeSet = true
 		}
 	})
+	if orchestratorModeSet {
+		if _, err := model.ParseClaudeOrchestratorMode(opts.ClaudeOrchestratorMode); err != nil {
+			return SyncFlags{}, err
+		}
+	}
 
 	if opts.strictTDDSet {
 		return SyncFlags{}, fmt.Errorf("--strict-tdd is retired: ODD uses applicable test-first development by default; rerun `gentle-ai sync` without --strict-tdd (retain any other flags)")
@@ -259,6 +273,10 @@ FLAGS
                                      auto inherits a saved on/off; with none saved, gentle-pi's default (on) applies and no file is written
                                      a saved off from before the default became on switches to on once; a later explicit off sticks
                                      only managed policy files are ever overwritten
+  --orchestrator-mode organic|full-delegation
+                                     Claude Code workflow mode (default organic; saved in state, kept when omitted;
+                                     workspace scope applies it to that run only)
+                                     full-delegation routes every authorized change to a bounded writer agent
   --dry-run                          Preview plan without executing
   --help, -h                         Show this help
 
@@ -315,11 +333,14 @@ func BuildSyncSelection(flags SyncFlags, agentIDs []model.AgentID) model.Selecti
 		skillIDs = append(skillIDs, model.SkillID(raw))
 	}
 
+	// Flag values are validated by ParseSyncFlags; an empty value stays empty
+	// so the persisted mode is restored later.
 	return model.Selection{
-		Agents:     agentIDs,
-		Components: components,
-		SDDMode:    sddMode,
-		Skills:     skillIDs,
+		Agents:                 agentIDs,
+		Components:             components,
+		SDDMode:                sddMode,
+		Skills:                 skillIDs,
+		ClaudeOrchestratorMode: model.ClaudeOrchestratorMode(flags.ClaudeOrchestratorMode),
 		// Preset is set to full-gentleman so selectedSkillIDs() returns the
 		// correct default skill set when no explicit skills are provided.
 		Preset: model.PresetFullGentleman,
@@ -637,6 +658,7 @@ func (r *syncRuntime) stagePlan() pipeline.StagePlan {
 			codexCarrils:     r.selection.CodexCarrilModelAssignments,
 			claudeModels:     r.selection.ClaudeModelAssignments,
 			claudePhases:     r.selection.ClaudePhaseAssignments,
+			claudeMode:       r.selection.ClaudeOrchestratorMode,
 			backgroundPolicy: r.backgroundPolicy,
 			legacySDD:        false,
 			promptOnly:       r.scope == ScopeWorkspace && agent == model.AgentClaudeCode,
@@ -2073,6 +2095,7 @@ func runSyncWithSelectionScope(homeDir string, selection model.Selection, scope 
 		return SyncResult{Agents: agentIDs, Selection: selection}, err
 	}
 	restorePersistedCommunityTools(homeDir, &selection, persistedState)
+	restoreClaudeOrchestratorMode(&selection, persistedState)
 
 	// Resolve persona from persisted state when the caller has not provided one.
 	// RunSync already resolves persona before delegating here, so on the CLI path
@@ -2272,6 +2295,7 @@ func persistSyncManagedAssetStateWithBackground(homeDir string, selection model.
 			shouldWrite = true
 		}
 		latest.RecordPiBackground(piBackground)
+		latest.RecordClaudeOrchestratorMode(selection.ClaudeOrchestratorMode)
 		now := time.Now().UTC()
 		latest.LastSyncedAt = &now
 		shouldWrite = true
@@ -2338,6 +2362,7 @@ func RunSync(args []string) (SyncResult, error) {
 	}
 	RestorePersistedSelection(&selection, persistedState, flags)
 	restoreCodexServiceTier(&selection, persistedState)
+	restoreClaudeOrchestratorMode(&selection, persistedState)
 	restorePersistedCommunityTools(homeDir, &selection, persistedState)
 
 	// Load persisted model assignments from state when not provided via flags.

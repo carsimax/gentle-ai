@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/gentleman-programming/gentle-ai/v5/internal/model"
 )
 
 type InstallFlags struct {
@@ -29,6 +31,10 @@ type InstallFlags struct {
 	PiExcludePackages []string
 
 	ClaudeOrchestratorModules bool
+
+	// ClaudeOrchestratorMode is the validated --orchestrator-mode value
+	// ("" when the flag was not passed).
+	ClaudeOrchestratorMode string
 }
 
 const installChannelHelp = "Gentle AI channel: stable (default), beta, or nightly (alias for beta) — env: GENTLE_AI_CHANNEL"
@@ -59,6 +65,9 @@ FLAGS
                                      even when the installed CLI is already current and reconciled; nothing is uninstalled first
   --claude-orchestrator-modules      Global Claude only: install the orchestrator as a core plus on-demand modules
                                      under ~/.claude/gentle-ai/orchestrator/ (default off; see docs/rollback.md)
+  --orchestrator-mode organic|full-delegation
+                                     Claude Code workflow mode (default organic; saved in state, sync keeps it)
+                                     full-delegation routes every authorized change to a bounded writer agent
   --dry-run                          Preview plan without executing
   --help, -h                         Show this help
 
@@ -81,6 +90,7 @@ ORPHAN MODIFIERS
 
 func ParseInstallFlags(args []string) (InstallFlags, error) {
 	var opts InstallFlags
+	orchestratorModeSet := false
 
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(ioDiscard{})
@@ -97,6 +107,7 @@ func ParseInstallFlags(args []string) (InstallFlags, error) {
 	fs.StringVar(&opts.OpenCodeBackgroundSubagents, "opencode-background-subagents", "", "--opencode-background-subagents=auto|on|off; env: GENTLE_AI_OPENCODE_BACKGROUND_SUBAGENTS; eligible versions use a managed launcher")
 	fs.StringVar(&opts.PiBackgroundSubagents, "pi-background-subagents", "", "--pi-background-subagents=auto|on|off; env: GENTLE_AI_PI_BACKGROUND_SUBAGENTS; the resolved policy is projected for gentle-pi")
 	registerListFlag(fs, "pi-exclude-package", &opts.PiExcludePackages)
+	fs.StringVar(&opts.ClaudeOrchestratorMode, "orchestrator-mode", "", "--orchestrator-mode organic|full-delegation; Claude Code orchestrator workflow mode (saved in state)")
 	fs.BoolVar(&opts.ClaudeOrchestratorModules, "claude-orchestrator-modules", false, "global Claude only: install the orchestrator as a core plus on-demand modules")
 	fs.BoolVar(&opts.ForceCommunityTools, "force-community-tools", false, "reinstall the selected community tools at @latest and re-run their reconcile even when the installed CLI is current")
 	fs.BoolVar(&opts.DryRun, "dry-run", false, "preview plan without executing")
@@ -114,8 +125,15 @@ func ParseInstallFlags(args []string) (InstallFlags, error) {
 			opts.OpenCodeBackgroundSubagentsSet = true
 		case "pi-background-subagents":
 			opts.PiBackgroundSubagentsSet = true
+		case "orchestrator-mode":
+			orchestratorModeSet = true
 		}
 	})
+	if orchestratorModeSet {
+		if _, err := model.ParseClaudeOrchestratorMode(opts.ClaudeOrchestratorMode); err != nil {
+			return InstallFlags{}, err
+		}
+	}
 
 	return opts, nil
 }

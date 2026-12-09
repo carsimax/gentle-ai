@@ -228,3 +228,28 @@ type CommunityToolID string
 const (
 	CommunityToolCodeGraph CommunityToolID = "codegraph"
 )
+
+// ClaudeOrchestratorMode selects the Claude Code orchestrator workflow mode.
+// Organic is the default workflow; full delegation adds a guidance section
+// that routes every authorized mutation to a bounded writer agent. The empty
+// value means "not chosen": installers then keep the persisted mode.
+type ClaudeOrchestratorMode string
+
+const (
+	ClaudeOrchestratorOrganic        ClaudeOrchestratorMode = "organic"
+	ClaudeOrchestratorFullDelegation ClaudeOrchestratorMode = "full-delegation"
+)
+
+func (m ClaudeOrchestratorMode) Valid() bool {
+	return m == ClaudeOrchestratorOrganic || m == ClaudeOrchestratorFullDelegation
+}
+
+// ParseClaudeOrchestratorMode validates the user-supplied and persisted
+// vocabulary without selecting a runtime behavior.
+func ParseClaudeOrchestratorMode(raw string) (ClaudeOrchestratorMode, error) {
+	mode := ClaudeOrchestratorMode(raw)
+	if mode.Valid() {
+		return mode, nil
+	}
+	return "", fmt.Errorf("invalid Claude orchestrator mode %q (valid values: organic, full-delegation)", raw)
+}

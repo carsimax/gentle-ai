@@ -413,6 +413,7 @@ gentle-ai -v
 | `--opencode-background-subagents` | OpenCode background subagents: `auto`, `on`, or `off`. Also settable via `GENTLE_AI_OPENCODE_BACKGROUND_SUBAGENTS`. See [below](#background-subagent-flags). |
 | `--pi-background-subagents`   | Pi background-subagent policy projected for `gentle-pi`: `auto`, `on`, or `off` (on by default). Also settable via `GENTLE_AI_PI_BACKGROUND_SUBAGENTS`. See [below](#background-subagent-flags). |
 | `--pi-exclude-package`        | Managed Pi package sources to skip during the `pi` install (comma-separated, repeatable), for example `npm:gentle-pi`. Allowed: `npm:gentle-pi`, `npm:pi-web-access`, `npm:pi-btw`; `npm:gentle-engram` cannot be excluded. Requires the `pi` agent. Also settable via `GENTLE_AI_PI_EXCLUDE_PACKAGES`; not saved in state, and an already-installed package is not removed. |
+| `--orchestrator-mode`         | Claude Code orchestrator workflow mode: `organic` (default) or `full-delegation`, where the orchestrator only coordinates and every authorized change goes to a bounded `gentle-ai-worker` agent. Saved in state, so later syncs keep it; `organic` clears it. Only affects Claude Code guidance. |
 | `--claude-orchestrator-modules` | Global Claude Code only: install the orchestrator as an always-loaded core plus on-demand modules in `~/.claude/gentle-ai/orchestrator/`. Off by default; rejected with `--scope workspace` or without `claude-code` in the selection. Sync, uninstall and restore limits: [Claude Code orchestrator modules](rollback.md#claude-code-orchestrator-modules-pilot). |
 | `--dry-run`                   | Preview the install plan without applying changes                                                                 |
 | `--force-community-tools`     | Force community tools (currently CodeGraph) to reinstall at `@latest` and re-run the reconcile, even when the installed CLI is current. Nothing is uninstalled first. Requires CodeGraph in the selection. |
@@ -440,6 +441,7 @@ Engram's memory data (`~/.engram`) is not moved. Combine these with `GENTLE_AI_N
 | `--scope`                | `global` (default) or `workspace`; `workspace` refreshes only workspace-scoped files. Also settable via `GENTLE_AI_INSTALL_SCOPE`. |
 | `--opencode-background-subagents` | Same as install: `auto`, `on`, or `off`                                                     |
 | `--pi-background-subagents` | Same as install: `auto`, `on`, or `off`                                                           |
+| `--orchestrator-mode`    | Same as install: `organic` or `full-delegation`; omitted keeps the saved mode, an explicit value overrides and saves it. `--scope workspace` renders the mode for that run only and does not save it |
 | `--dry-run`              | Preview the sync plan without applying changes                                                       |
 
 `--strict-tdd` was retired in v4.0.0: ODD uses applicable test-first development by default, and sync rejects the flag.

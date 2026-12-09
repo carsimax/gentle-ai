@@ -164,6 +164,12 @@ type InstallState struct {
 	// the unknown key when decoding.
 	PiBackgroundDefaultOnApplied bool `json:"pi_background_default_on_applied,omitempty"`
 
+	// ClaudeOrchestratorMode is the persisted Claude Code orchestrator workflow
+	// mode. Only the non-default full-delegation value is stored: organic is
+	// the empty value, so state files written before the mode existed (or with
+	// it off) serialize identically.
+	ClaudeOrchestratorMode model.ClaudeOrchestratorMode `json:"claude_orchestrator_mode,omitempty"`
+
 	// LastSyncedAt records when this home directory last completed a
 	// successful sync. Nil for state files written before this field was added.
 	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
@@ -336,6 +342,7 @@ func MergeAgents(existing InstallState, newAgents []string) InstallState {
 		BackgroundIntent:             existing.BackgroundIntent,
 		PiBackgroundIntent:           existing.PiBackgroundIntent,
 		PiBackgroundDefaultOnApplied: existing.PiBackgroundDefaultOnApplied,
+		ClaudeOrchestratorMode:       existing.ClaudeOrchestratorMode,
 		LastSyncedAt:                 existing.LastSyncedAt,
 	}
 }
@@ -350,6 +357,18 @@ func (s *InstallState) RecordPiBackground(intent model.PiBackgroundIntent) {
 	}
 	s.PiBackgroundIntent = intent
 	s.PiBackgroundDefaultOnApplied = true
+}
+
+// RecordClaudeOrchestratorMode stores a resolved Claude orchestrator mode.
+// Organic is the default and is stored as empty; an empty mode (not chosen)
+// leaves the current value untouched.
+func (s *InstallState) RecordClaudeOrchestratorMode(mode model.ClaudeOrchestratorMode) {
+	switch mode {
+	case model.ClaudeOrchestratorFullDelegation:
+		s.ClaudeOrchestratorMode = mode
+	case model.ClaudeOrchestratorOrganic:
+		s.ClaudeOrchestratorMode = ""
+	}
 }
 
 // Write persists the full install state to disk under the given home directory.

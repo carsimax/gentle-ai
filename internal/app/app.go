@@ -682,6 +682,12 @@ func tuiExecuteWithSDK(
 	profile := cli.ResolveInstallProfile(detection)
 	resolved.PlatformDecision = planner.PlatformDecisionFromProfile(profile)
 
+	// The TUI never chooses the Claude workflow mode, so a saved one must keep
+	// applying to what this install renders and persists.
+	if persisted, readErr := state.Read(homeDir); readErr == nil && selection.ClaudeOrchestratorMode == "" {
+		selection.ClaudeOrchestratorMode = persisted.ClaudeOrchestratorMode
+	}
+
 	execResult, orchestrator, codexServiceTier := cli.ExecuteTUIInstallRecordingCodexServiceTier(homeDir, selection, resolved, profile, background, piBackground, onProgress, consent)
 	// The TUI settles asynchronously: keep its deduplicated rollback snapshot
 	// until state persistence succeeds or the failure has been compensated.
@@ -719,6 +725,7 @@ func tuiExecuteWithSDK(
 			installState.CodexPhaseModelAssignments = selection.CodexPhaseModelAssignments
 			installState.ModelAssignments = modelAssignmentsToState(selection.ModelAssignments)
 			installState.Persona = string(selection.Persona)
+			installState.RecordClaudeOrchestratorMode(selection.ClaudeOrchestratorMode)
 			installState.SetSelection(selection)
 			if backgroundPersist != "" {
 				installState.BackgroundIntent = backgroundPersist
@@ -964,6 +971,9 @@ func loadPersistedAssignments(homeDir string, selection *model.Selection) {
 		return
 	}
 	cli.RestorePersistedSelection(selection, s, cli.SyncFlags{})
+	if selection.ClaudeOrchestratorMode == "" {
+		selection.ClaudeOrchestratorMode = s.ClaudeOrchestratorMode
+	}
 	if len(selection.ClaudePhaseAssignments) == 0 && len(s.ClaudePhaseAssignments) > 0 {
 		m := make(map[string]model.ClaudePhaseAssignment, len(s.ClaudePhaseAssignments))
 		for k, v := range s.ClaudePhaseAssignments {

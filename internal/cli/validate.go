@@ -98,6 +98,14 @@ func NormalizeInstallFlags(flags InstallFlags, detection system.DetectionResult)
 		}
 	}
 
+	if flags.ClaudeOrchestratorMode != "" {
+		mode, err := model.ParseClaudeOrchestratorMode(flags.ClaudeOrchestratorMode)
+		if err != nil {
+			return InstallInput{}, err
+		}
+		selection.ClaudeOrchestratorMode = mode
+	}
+
 	channel, err := ResolveInstallChannel(flags.Channel)
 	if err != nil {
 		return InstallInput{}, err

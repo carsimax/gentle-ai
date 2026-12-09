@@ -222,6 +222,7 @@ func RunPreparedInstall(prepared PreparedInstall, detection system.DetectionResu
 		return InstallResult{}, fmt.Errorf("persist install state preflight: %w", stateErr)
 	}
 	restoreCodexServiceTier(&input.Selection, persistedState)
+	restoreClaudeOrchestratorMode(&input.Selection, persistedState)
 	background, err := resolveOpenCodeBackgroundCLI(flags.OpenCodeBackgroundSubagentsSet, flags.OpenCodeBackgroundSubagents, persistedState)
 	if err != nil {
 		return InstallResult{}, err
@@ -376,6 +377,7 @@ func RunPreparedInstall(prepared PreparedInstall, detection system.DetectionResu
 		ModelAssignments:            modelAssignmentsToState(input.Selection.ModelAssignments),
 		Persona:                     string(input.Selection.Persona),
 	}
+	newState.RecordClaudeOrchestratorMode(input.Selection.ClaudeOrchestratorMode)
 	newState.SetSelection(input.Selection)
 	if background.Persist != "" {
 		newState.BackgroundIntent = background.Persist
@@ -443,6 +445,8 @@ func mergeFullInstallState(existing, fresh state.InstallState) state.InstallStat
 	merged.CodexOrchestratorAssignment = fresh.CodexOrchestratorAssignment
 	merged.CodexCarrilModelAssignments, merged.CodexPhaseModelAssignments = fresh.CodexCarrilModelAssignments, fresh.CodexPhaseModelAssignments
 	merged.ModelAssignments, merged.Persona = fresh.ModelAssignments, fresh.Persona
+	// The fresh mode is already resolved against the persisted one.
+	merged.ClaudeOrchestratorMode = fresh.ClaudeOrchestratorMode
 	if fresh.BackgroundIntent != "" {
 		merged.BackgroundIntent = fresh.BackgroundIntent
 	}
@@ -473,6 +477,8 @@ func mergeExplicitAgentInstallState(homeDir string, newState state.InstallState,
 	}
 
 	merged := state.MergeAgents(existing, agentIDs)
+	// The fresh mode is already resolved against the persisted one.
+	merged.ClaudeOrchestratorMode = newState.ClaudeOrchestratorMode
 	if newState.ModelAssignments != nil {
 		merged.ModelAssignments = newState.ModelAssignments
 	}
@@ -1043,6 +1049,7 @@ func (r *installRuntime) stagePlan() pipeline.StagePlan {
 			codexCarrils:     r.selection.CodexCarrilModelAssignments,
 			claudeModels:     r.selection.ClaudeModelAssignments,
 			claudePhases:     r.selection.ClaudePhaseAssignments,
+			claudeMode:       r.selection.ClaudeOrchestratorMode,
 			backgroundPolicy: r.backgroundActivation != nil && r.backgroundActivation.Capability().Ready() && r.background.Effective == model.OpenCodeBackgroundOn,
 			legacySDD:        false,
 			id:               "agent-guidance:" + string(agent),
@@ -2023,6 +2030,7 @@ type agentRoutingGuidanceStep struct {
 	codexCarrils     map[string]string
 	claudeModels     map[string]model.ClaudeModelAlias
 	claudePhases     map[string]model.ClaudePhaseAssignment
+	claudeMode       model.ClaudeOrchestratorMode
 	backgroundPolicy bool
 	legacySDD        bool
 	promptOnly       bool // refresh prompt guidance only, installing no hooks
@@ -2160,6 +2168,7 @@ func (s agentRoutingGuidanceStep) applyGuidance(adapter agents.Adapter, options 
 	if s.agent == model.AgentClaudeCode {
 		options.ClaudeModelAssignments = s.claudeModels
 		options.ClaudePhaseAssignments = s.claudePhases
+		options.ClaudeOrchestratorMode = s.claudeMode
 	}
 	injected, err := agentguidance.InjectRoutingWithOptions(targetDir, s.agent, options)
 	if err != nil {
@@ -5249,4 +5258,16 @@ func codexOrchestratorFromState(a *state.CodexOrchestratorAssignmentState) *mode
 		return nil
 	}
 	return &model.CodexOrchestratorAssignment{Model: a.Model, Effort: model.CodexEffort(a.Effort)}
+}
+
+// restoreClaudeOrchestratorMode fills an unchosen Claude orchestrator mode from
+// persisted state. An explicit organic or full-delegation choice always wins;
+// the persisted value only ever holds full-delegation (organic is stored empty).
+func restoreClaudeOrchestratorMode(selection *model.Selection, persisted state.InstallState) {
+	if selection.ClaudeOrchestratorMode != "" {
+		return
+	}
+	if persisted.ClaudeOrchestratorMode == model.ClaudeOrchestratorFullDelegation {
+		selection.ClaudeOrchestratorMode = persisted.ClaudeOrchestratorMode
+	}
 }
