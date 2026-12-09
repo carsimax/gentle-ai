@@ -39,8 +39,9 @@ normally. Malformed input never breaks a session.
 
 `ask`:
 
-- recursive `rm` (`-r`, `-R`, `-rf`, `--recursive`)
+- recursive `rm` (`-r`, `-R`, `-rf`, `--recursive`), also behind `sudo`, `doas`, `timeout`, `xargs`, `bash -c`, command substitution and `find -exec`/`-execdir`
 - `find ... -delete`
+- a script piped or fed by here-document into `sh`, `bash` or `zsh` (its content is not inspected)
 - SQL `DROP`, `TRUNCATE`, and `DELETE FROM` without `WHERE` run through `psql`, `mysql`, `mariadb` or `sqlite3`
 - `git branch -D`, `git checkout -- ...`, `git restore`, `git stash drop|clear`
 - `npm|pnpm|yarn publish`
@@ -51,7 +52,7 @@ normally. Malformed input never breaks a session.
 - `git clean -f` (any forced clean)
 - force push: `--force`, `-f`, `--force-with-lease`, or a `+ref` refspec
 
-Ordinary commits, non-force pushes and PR creation pass. A deny in any part of a
+Ordinary commits, non-force pushes and PR creation pass, and here-document bodies fed to data commands such as `cat` are not treated as commands. A deny in any part of a
 compound command wins over an ask.
 
 ## Limits
