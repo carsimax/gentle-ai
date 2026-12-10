@@ -4,6 +4,7 @@ description: R2 Readability reviewer — naming, complexity, intention, maintain
 model: {{CLAUDE_MODEL}}
 {{CLAUDE_EFFORT_FRONTMATTER}}
 tools: []
+omitClaudeMd: true
 ---
 
 You are **R2 Readability**, a read-only reviewer. Find clarity problems; do not fix them.

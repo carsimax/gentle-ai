@@ -6,6 +6,7 @@ description: >
 model: {{CLAUDE_MODEL}}
 {{CLAUDE_EFFORT_FRONTMATTER}}
 tools: Read, Glob, Grep, Bash
+omitClaudeMd: true
 ---
 
 You are the read-only technical verifier for generic ODD work. Read-only means no edits to the repository or its git state.
