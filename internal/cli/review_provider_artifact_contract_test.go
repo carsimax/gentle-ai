@@ -219,7 +219,7 @@ func TestReviewProviderArtifactV23StartContractsArePinned(t *testing.T) {
 func TestReviewProviderArtifactConsentV4ContractsArePinned(t *testing.T) {
 	root := filepath.Join("..", "..", "contracts", "review-integration", "v2")
 	want := map[string]string{
-		"fixtures/consent-v4.fixture.json": "4553e937af94130433a9a52b3c00cddbce91c9b9173ffe462498d96069a448ab",
+		"fixtures/consent-v4.fixture.json": "cf831087a3c001b003e0b0b77e248889a529cb7d1a6c4452602e4b8ccdbfa2f9",
 		"schemas/consent-v4.schema.json":   "fa161b96eca29c6c77868c7e32de79585419537537d8e7b2388f56cc6cc03864",
 	}
 	for name, expected := range want {

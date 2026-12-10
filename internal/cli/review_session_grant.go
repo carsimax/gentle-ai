@@ -55,11 +55,10 @@ func currentClaudeReviewSessionID() (string, bool) {
 }
 
 // reviewSessionGrantEligibleAgent reports whether runtimeAgent can use the
-// session grant. An undeclared runtime keeps the envelope's historical
-// claude-code default.
+// session grant. Only an explicitly declared claude-code runtime is eligible;
+// an undeclared runtime keeps today's two-choice envelope.
 func reviewSessionGrantEligibleAgent(runtimeAgent string) bool {
-	agent := strings.TrimSpace(runtimeAgent)
-	return agent == "" || agent == "claude-code"
+	return strings.TrimSpace(runtimeAgent) == "claude-code"
 }
 
 // reviewSessionGrantSession returns the session id when the session grant is
@@ -126,14 +125,14 @@ func recordReviewSessionGrant(sessionID, gitCommonDir string) error {
 }
 
 func writeReviewSessionGrant(path string, record reviewSessionGrantRecord) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	payload, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	_, err = filemerge.WriteFileAtomic(path, payload, 0o644)
+	_, err = filemerge.WriteFileAtomic(path, payload, 0o600)
 	return err
 }
 

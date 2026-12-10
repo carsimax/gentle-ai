@@ -32,9 +32,10 @@ func grantForTest(t *testing.T, sessionID, repo string) string {
 }
 
 func TestReviewModeStatusShowsSessionGrantOnlyForMatchingSessionAndRepo(t *testing.T) {
-	home := reviewModeHome(t)
+	reviewModeHome(t)
 	repo := initReviewCLIRepo(t)
 	other := initReviewCLIRepo(t)
+	otherNoGrant := runReviewModeForTest(t, "status", "--cwd", other)
 	baselineText := runReviewModeForTest(t, "status", "--cwd", repo)
 	baselineJSON := runReviewModeForTest(t, "status", "--cwd", repo, "--json")
 
@@ -52,10 +53,9 @@ func TestReviewModeStatusShowsSessionGrantOnlyForMatchingSessionAndRepo(t *testi
 	// Matching session, other repo: byte-identical.
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "sess-1")
 	otherBaseline := runReviewModeForTest(t, "status", "--cwd", other)
-	if strings.Contains(otherBaseline, "session grant") {
-		t.Fatalf("other repo shows grant: %q", otherBaseline)
+	if otherBaseline != otherNoGrant {
+		t.Fatalf("other repo status changed:\n%q\n%q", otherBaseline, otherNoGrant)
 	}
-	_ = home
 
 	text := runReviewModeForTest(t, "status", "--cwd", repo)
 	if text != baselineText+sessionGrantStatusLine {
@@ -121,5 +121,14 @@ func TestReviewModeForgetSessionWithoutSessionIDIsNoOp(t *testing.T) {
 func TestReviewModeHelpListsForgetSession(t *testing.T) {
 	if out := runReviewModeForTest(t, "help"); !strings.Contains(out, "forget-session") {
 		t.Fatalf("help = %q", out)
+	}
+}
+
+func TestReviewModeForgetSessionOutsideRepositoryIsNoOp(t *testing.T) {
+	reviewModeHome(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "sess-1")
+	out := runReviewModeForTest(t, "forget-session", "--cwd", t.TempDir())
+	if out != "no session grant to forget\n" {
+		t.Fatalf("outside-repo output = %q", out)
 	}
 }

@@ -1193,7 +1193,9 @@ func runReviewModeForgetSession(args []string, stdout io.Writer) error {
 	}
 	gitCommonDir, err := reviewSessionGrantGitCommonDir(context.Background(), *cwd)
 	if err != nil {
-		return err
+		// Outside a repository there is no grant to forget.
+		_, writeErr := fmt.Fprint(stdout, none)
+		return writeErr
 	}
 	removed, err := forgetReviewSessionGrant(home, sessionID, gitCommonDir)
 	if err != nil {
