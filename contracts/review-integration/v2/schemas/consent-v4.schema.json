@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gentle-ai.dev/contracts/review-integration/v2/schemas/consent-v4.schema.json",
+  "title": "Gentle AI negotiated review v2.1 consent question with a session grant",
+  "description": "The typed per-candidate blocking consent question emitted by negotiated v2.1 START when the caller declared --consent relay from a Claude Code session: the granted and declined choices of consent/v3 plus granted-session, which also remembers the grant for this session and repository.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "contract", "operation", "action", "agent", "blocking", "target_identity", "projection",
+    "risk_level", "changed_files", "changed_lines", "headline", "reason", "value", "risk_evidence",
+    "choices", "off_path"
+  ],
+  "properties": {
+    "schema": {"const": "gentle-ai.review-integration.consent/v4"},
+    "contract": {"const": "gentle-ai.review-integration/v2"},
+    "operation": {"const": "review.start"},
+    "action": {"const": "consent_required"},
+    "agent": {"const": "claude-code"},
+    "blocking": {"const": true},
+    "target_identity": {"$ref": "#/$defs/sha256"},
+    "projection": {"enum": ["workspace", "staged"]},
+    "risk_level": {"enum": ["medium", "high"]},
+    "changed_files": {"type": "integer", "minimum": 0},
+    "changed_lines": {"type": "integer", "minimum": 0},
+    "headline": {"type": "string", "minLength": 1},
+    "reason": {"type": "string", "minLength": 1},
+    "value": {"type": "string", "minLength": 1},
+    "risk_evidence": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "choices": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [
+        {"$ref": "#/$defs/choice_granted"},
+        {"$ref": "#/$defs/choice_granted_session"},
+        {"$ref": "#/$defs/choice_declined"}
+      ],
+      "items": false
+    },
+    "off_path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["note", "command"],
+      "properties": {
+        "note": {"type": "string", "minLength": 1},
+        "command": {"const": "gentle-ai review mode disable"}
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer", "label", "effect", "invocation"],
+      "properties": {
+        "answer": {"enum": ["granted", "granted-session", "declined"]},
+        "label": {"type": "string", "minLength": 1},
+        "effect": {"type": "string", "minLength": 1},
+        "invocation": {"type": "string", "pattern": "^gentle-ai review start --contract gentle-ai\\.review-integration/v2 .+ --consent (granted|granted-session|declined)$"}
+      }
+    },
+    "choice_granted": {
+      "allOf": [{"$ref": "#/$defs/choice"}],
+      "properties": {"answer": {"const": "granted"}}
+    },
+    "choice_granted_session": {
+      "allOf": [{"$ref": "#/$defs/choice"}],
+      "properties": {"answer": {"const": "granted-session"}}
+    },
+    "choice_declined": {
+      "allOf": [{"$ref": "#/$defs/choice"}],
+      "properties": {"answer": {"const": "declined"}}
+    }
+  }
+}

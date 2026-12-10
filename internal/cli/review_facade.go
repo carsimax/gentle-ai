@@ -2415,7 +2415,7 @@ func runReviewFacadeStart(ctx context.Context, args []string, stdout io.Writer) 
 	committedOnly := flags.Bool("committed-only", false, "acknowledge that --base-ref excludes dirty tracked changes")
 	workspaceOverlay := flags.Bool("workspace-overlay", false, "include branch commits and the live workspace over --base-ref")
 	tracePath := flags.String("trace", "", "optional diagnostic operation metadata trace path")
-	consent := flags.String("consent", "", "negotiated consent declaration: relay to receive the typed blocking consent question, granted or declined to answer it for the exact frozen candidate")
+	consent := flags.String("consent", "", "negotiated consent declaration: relay to receive the typed blocking consent question, granted or declined to answer it for the exact frozen candidate; granted-session (Claude Code only) also remembers the grant for this session and repository")
 	locale := flags.String("locale", "", "optional consent-envelope locale: en or es")
 	untrackedScope := reviewSingleValueFlag{}
 	intendedUntracked := reviewRepeatedPathFlag{}
@@ -2461,6 +2461,13 @@ func runReviewFacadeStart(ctx context.Context, args []string, stdout io.Writer) 
 		startRuntime, err = reviewRuntimeWithImmutableTransport(*runtimeAgent)
 		if err != nil {
 			return reviewPreflightRefusal(reviewImmutableTransportUnsupportedReason, err)
+		}
+	}
+	// granted-session exists only for a Claude Code session; anywhere else it is
+	// refused exactly like any other unknown consent value.
+	if reviewStartConsentMode(strings.TrimSpace(*consent)) == reviewConsentModeGrantedSession {
+		if _, available := reviewSessionGrantSession(*runtimeAgent); !available {
+			return reviewPreflightError(errors.New(reviewStartConsentValueReason))
 		}
 	}
 	if err := validateReviewStartBinding(args, negotiated, *targetIdentity, *projection, *baseRef, *lineage, *committedOnly, *workspaceOverlay, *consent, *locale, strings.TrimSpace(*targetEvidence)); err != nil {
@@ -2642,11 +2649,16 @@ func runReviewFacadeStart(ctx context.Context, args []string, stdout io.Writer) 
 			// typed question IS this start's response. Nothing has been
 			// persisted; the named follow-up invocations answer for exactly
 			// this frozen candidate and nothing else.
-			question, questionErr := newReviewIntegrationConsentResult(snapshot, assessment,
-				reviewConsentFollowUpBase(*cwd, snapshot.Identity, formatReviewTargetEvidence(snapshot), selectedProjection, strings.TrimSpace(*lineage),
-					strings.TrimSpace(*baseRef), strings.TrimSpace(*policySource), strings.TrimSpace(*focus),
-					strings.TrimSpace(*tracePath), *committedOnly, *workspaceOverlay, *contract, *runtimeAgent, strings.TrimSpace(*locale), intendedScope)+
-					reviewRequestContextFollowUpArgument(strings.TrimSpace(*requestContextSource))+reviewEscalationFollowUpArguments(escalation)+reviewLensSelectionFollowUpArguments(selection), *contract, *runtimeAgent, consentLocale)
+			followUpBase := reviewConsentFollowUpBase(*cwd, snapshot.Identity, formatReviewTargetEvidence(snapshot), selectedProjection, strings.TrimSpace(*lineage),
+				strings.TrimSpace(*baseRef), strings.TrimSpace(*policySource), strings.TrimSpace(*focus),
+				strings.TrimSpace(*tracePath), *committedOnly, *workspaceOverlay, *contract, *runtimeAgent, strings.TrimSpace(*locale), intendedScope) +
+				reviewRequestContextFollowUpArgument(strings.TrimSpace(*requestContextSource)) + reviewEscalationFollowUpArguments(escalation) + reviewLensSelectionFollowUpArguments(selection)
+			question, questionErr := newReviewIntegrationConsentResult(snapshot, assessment, followUpBase, *contract, *runtimeAgent, consentLocale)
+			if questionErr == nil && *contract == ReviewIntegrationContractV2 {
+				if _, available := reviewSessionGrantSession(*runtimeAgent); available {
+					question, questionErr = withReviewSessionGrantChoice(question, followUpBase, consentLocale)
+				}
+			}
 			if questionErr != nil {
 				return questionErr
 			}
@@ -2697,6 +2709,11 @@ func runReviewFacadeStart(ctx context.Context, args []string, stdout io.Writer) 
 		started, err := runReviewFacadeCompactAtomicStart(ctx, root, request)
 		if err != nil {
 			return fmt.Errorf("start compact atomic facade review: %w", err)
+		}
+		// The native start confirmed an eligible start, so the human's "don't
+		// ask again this session" answer can now be remembered.
+		if consentMode == reviewConsentModeGrantedSession {
+			rememberReviewSessionGrant(ctx, root, *runtimeAgent, reviewConsole().Output)
 		}
 		record := started.Record
 		if len(record.State.SelectedLenses) == 0 {
@@ -2791,7 +2808,7 @@ func validateReviewStartBinding(args []string, negotiated bool, target, projecti
 		return errors.New("review start repeats --lenses-reason") // refusal:by-design operator-knowledge: only the caller knows why it chose its lenses
 	}
 	switch reviewStartConsentMode(strings.TrimSpace(consent)) {
-	case reviewConsentModeNone, reviewConsentModeRelay, reviewConsentModeGranted, reviewConsentModeDeclined:
+	case reviewConsentModeNone, reviewConsentModeRelay, reviewConsentModeGranted, reviewConsentModeGrantedSession, reviewConsentModeDeclined:
 	default:
 		return errors.New(reviewStartConsentValueReason)
 	}

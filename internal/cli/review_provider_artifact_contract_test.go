@@ -187,7 +187,10 @@ func TestReviewProviderArtifactV23StartContractsArePinned(t *testing.T) {
 		// verify-always-rdd-high S8: the same enum admits start_lens_selection,
 		// which capabilities v2.6 advertises for START and STATUS --lenses;
 		// the v2.3 optional count still stays exactly 15. Deliberate, not drift.
-		"schemas/capabilities-v2.3.schema.json": "c1bc328459af44233943dd7f9414cd3d9bc95079d14f4a732a8719a17cb849e4",
+		// consent_session_grant: the same enum admits the Claude Code session
+		// grant feature capabilities v2.6 advertises; the v2.3 optional count
+		// still stays exactly 15. Deliberate, not drift.
+		"schemas/capabilities-v2.3.schema.json": "95a64c75db0a4d44787ee165f1665707b9413ad038f1c32ff8a6e4475e4d54e8",
 		// rdd-risk-gated S15: the risk reason enums admit the dangerous_sink
 		// code and signal the classifier already publishes. Deliberate, not drift.
 		//
@@ -198,6 +201,26 @@ func TestReviewProviderArtifactV23StartContractsArePinned(t *testing.T) {
 		// OpenCode hosts receive; rctx1/rctx2 are unchanged. Deliberate, not
 		// drift.
 		"schemas/start-v4.schema.json": "28efd5a6545cc72de2f978565af3bfe74098bcded3999f1738fe14308fcd121d",
+	}
+	for name, expected := range want {
+		payload, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := sha256.Sum256(payload)
+		if actual := hex.EncodeToString(digest[:]); actual != expected {
+			t.Fatalf("%s digest = %s, want %s", name, actual, expected)
+		}
+	}
+}
+
+// TestReviewProviderArtifactConsentV4ContractsArePinned pins the consent/v4
+// (Claude Code session grant) artifacts; consent/v3 stays pinned above.
+func TestReviewProviderArtifactConsentV4ContractsArePinned(t *testing.T) {
+	root := filepath.Join("..", "..", "contracts", "review-integration", "v2")
+	want := map[string]string{
+		"fixtures/consent-v4.fixture.json": "4553e937af94130433a9a52b3c00cddbce91c9b9173ffe462498d96069a448ab",
+		"schemas/consent-v4.schema.json":   "fa161b96eca29c6c77868c7e32de79585419537537d8e7b2388f56cc6cc03864",
 	}
 	for name, expected := range want {
 		payload, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
@@ -558,6 +581,7 @@ func TestReviewProviderArtifactSchemasAreStrictAndBound(t *testing.T) {
 		{name: "intended-untracked-selection.schema.json", id: "https://gentle-ai.dev/contracts/review-integration/v2/schemas/intended-untracked-selection.schema.json"},
 		{name: "consent.schema.json", id: ReviewIntegrationConsentSchemaIDV2},
 		{name: "consent-v3.schema.json", id: ReviewIntegrationConsentSchemaIDV3},
+		{name: "consent-v4.schema.json", id: ReviewIntegrationConsentSchemaIDV4},
 		{name: "failure.schema.json", id: ReviewIntegrationFailureSchemaIDV2},
 		{name: "operation.schema.json", id: ReviewIntegrationOperationSchemaIDV2},
 		{name: "repair.schema.json", id: ReviewIntegrationRepairSchemaIDV2},

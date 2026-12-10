@@ -342,6 +342,12 @@ func reviewCapabilitiesStaticSurface(contracts ...string) ReviewCapabilitiesResu
 			Name: "provider_submission_descriptors", Supported: true,
 			Requires: []string{"native_next_transition", "opaque_repository_context", "provider_targeted_validation_request"},
 		})
+		// A Claude Code session can answer the consent question once for the
+		// rest of the session (consent/v4, --consent granted-session). Older
+		// binaries refuse the answer, so callers detect the feature first.
+		result.Features.Optional = append(result.Features.Optional, ReviewCapabilityFeature{
+			Name: "consent_session_grant", Supported: true, Requires: []string{"compact_v2_authority"},
+		})
 		result.Bootstrap.Command = reviewNextTransitionRefreshCommandV21
 		result.Compatibility.MinimumProtocolMajor, result.Compatibility.MaximumProtocolMajor = 2, 2
 		result.Compatibility.AdditiveMinorPolicy = "optional-fields-only"

@@ -17,6 +17,12 @@ const ReviewIntegrationConsentSchemaIDV2 = "https://gentle-ai.dev/contracts/revi
 const ReviewIntegrationConsentSchemaV3 = "gentle-ai.review-integration.consent/v3"
 const ReviewIntegrationConsentSchemaIDV3 = "https://gentle-ai.dev/contracts/review-integration/v2/schemas/consent-v3.schema.json"
 
+// ReviewIntegrationConsentSchemaV4 is the three-choice consent envelope that
+// adds the Claude Code "review and don't ask again this session" answer. It is
+// emitted only when a session grant is available; every other caller keeps v3.
+const ReviewIntegrationConsentSchemaV4 = "gentle-ai.review-integration.consent/v4"
+const ReviewIntegrationConsentSchemaIDV4 = "https://gentle-ai.dev/contracts/review-integration/v2/schemas/consent-v4.schema.json"
+
 // ReviewIntegrationConsentResult is the typed per-candidate consent question a
 // relay-declared negotiated START answers with instead of proceeding. It is a
 // blocking decision envelope in the sense of the orchestrator contract's
@@ -283,6 +289,43 @@ func newReviewIntegrationConsentResult(
 	return result, nil
 }
 
+// reviewSessionGrantChoiceText is the localized label and effect of the
+// "review and don't ask again this session" choice. Its effect states the
+// scope and that it neither approves results nor authorizes delivery.
+func reviewSessionGrantChoiceText(locale reviewConsentLocale) (label, effect string) {
+	if locale == reviewConsentLocaleSpanish {
+		return "Revisar y no volver a preguntar en esta sesión",
+			"Revisa este cambio y no vuelve a preguntar en esta sesión de Claude Code para este repositorio; no aprueba resultados ni autoriza la entrega."
+	}
+	return "Review and don't ask again this session",
+		"Reviews this change and does not ask again in this Claude Code session for this repository; it neither approves results nor authorizes delivery."
+}
+
+// withReviewSessionGrantChoice upgrades a v3 consent question to consent/v4 by
+// inserting the session-grant choice between granted and declined. The caller
+// owns the eligibility decision (claude-code plus a valid session id); the
+// followUpBase is the one the v3 question was rendered from.
+func withReviewSessionGrantChoice(result ReviewIntegrationConsentResult, followUpBase string, locale reviewConsentLocale) (ReviewIntegrationConsentResult, error) {
+	if result.Schema != ReviewIntegrationConsentSchemaV3 || len(result.Choices) != 2 {
+		return ReviewIntegrationConsentResult{}, errors.New("only a consent/v3 question can offer the session grant") // refusal:by-design world-action: this envelope is built by the same file; the exit is a code fix, not a command
+	}
+	label, effect := reviewSessionGrantChoiceText(locale)
+	upgraded := result
+	upgraded.Schema = ReviewIntegrationConsentSchemaV4
+	upgraded.Choices = []ReviewIntegrationConsentChoice{
+		result.Choices[0],
+		{Answer: reviewSessionGrantAnswer, Label: label, Effect: effect, Invocation: followUpBase + " --consent " + reviewSessionGrantAnswer},
+		result.Choices[1],
+	}
+	if err := upgraded.Validate(); err != nil {
+		return ReviewIntegrationConsentResult{}, fmt.Errorf("validate consent question: %w", err)
+	}
+	if err := validateReviewConsentInvocations(upgraded, followUpBase); err != nil {
+		return ReviewIntegrationConsentResult{}, fmt.Errorf("validate consent invocations: %w", err)
+	}
+	return upgraded, nil
+}
+
 // validateReviewConsentInvocations compares provider-owned command bytes with
 // the same renderer that created the consent request. It never parses a command
 // supplied by a caller, so duplicate or substituted runtime flags cannot pass.
@@ -311,7 +354,11 @@ func (result ReviewIntegrationConsentResult) Validate() error {
 	// legitimately reach this envelope.
 	currentNativeGitContract := result.Schema == ReviewIntegrationConsentSchemaV3 && result.Contract == ReviewIntegrationContractV2 &&
 		reviewImmutableRuntimeCapability(model.AgentID(result.Agent)).supportsImmutableReceiptReview()
-	if (!legacyContract && !historicalNativeGitContract && !currentNativeGitContract) ||
+	// consent/v4 is the same shape plus the Claude Code session-grant choice;
+	// only claude-code can ever carry it.
+	sessionGrantContract := result.Schema == ReviewIntegrationConsentSchemaV4 && result.Contract == ReviewIntegrationContractV2 &&
+		result.Agent == string(model.AgentClaudeCode)
+	if (!legacyContract && !historicalNativeGitContract && !currentNativeGitContract && !sessionGrantContract) ||
 		result.Operation != "review.start" || result.Action != reviewConsentActionRequired || !result.Blocking {
 		return errors.New("invalid consent question identity") // refusal:by-design world-action: this envelope is built and validated by the same file; the exit is a code fix, not a command
 	}
@@ -335,7 +382,11 @@ func (result ReviewIntegrationConsentResult) Validate() error {
 		Headline: result.Headline, Reason: result.Reason, Value: result.Value,
 		Evidence: result.RiskEvidence, Choices: result.Choices, OffPath: result.OffPath,
 	}
-	if err := core.ValidateCompleteness(string(reviewConsentModeGranted), string(reviewConsentModeDeclined)); err != nil {
+	answers := []string{string(reviewConsentModeGranted), string(reviewConsentModeDeclined)}
+	if sessionGrantContract {
+		answers = []string{string(reviewConsentModeGranted), reviewSessionGrantAnswer, string(reviewConsentModeDeclined)}
+	}
+	if err := core.ValidateCompletenessAnswers(answers...); err != nil {
 		return err
 	}
 	for _, choice := range result.Choices {

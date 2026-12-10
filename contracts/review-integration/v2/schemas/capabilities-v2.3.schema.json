@@ -78,7 +78,7 @@
   "$defs": {
     "feature_name": {
       "enum": [
-        "base_ref_workspace_overlay", "bounded_process_waits", "classified_authority_repair", "compact_v2_authority",
+        "base_ref_workspace_overlay", "bounded_process_waits", "classified_authority_repair", "compact_v2_authority", "consent_session_grant",
         "immutable_snapshot",
         "legacy_v1_target_scoped_read_only", "native_frozen_candidate_context", "native_low_risk_verification",
         "native_next_transition", "opaque_repository_context",
