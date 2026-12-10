@@ -9,7 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +25,9 @@ const testGrantSessionID = "session-grant-test"
 func sessionGrantRelayArgs(t *testing.T, repo, lineage string, extra ...string) []string {
 	t.Helper()
 	args := []string{"start", "--contract", ReviewIntegrationContractV2, "--cwd", repo, "--lineage", lineage, "--consent", "relay"}
+	if !slices.Contains(extra, "--agent") {
+		args = append(args, "--agent", "claude-code")
+	}
 	return boundNegotiatedStartArgs(t, append(args, extra...))
 }
 
@@ -292,9 +298,10 @@ func TestGrantedSessionRefusedWithoutClaudeSession(t *testing.T) {
 		name, session string
 		extra         []string
 	}{
-		{name: "no session id", session: ""},
-		{name: "invalid session id", session: "bad id"},
+		{name: "no session id", session: "", extra: []string{"--agent", "claude-code"}},
+		{name: "invalid session id", session: "bad id", extra: []string{"--agent", "claude-code"}},
 		{name: "other agent", session: testGrantSessionID, extra: []string{"--agent", "opencode"}},
+		{name: "undeclared agent", session: testGrantSessionID},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			home := reviewEnabledHome(t)
@@ -417,5 +424,161 @@ func TestPlainGrantedNeverRecordsASessionGrant(t *testing.T) {
 	}
 	if _, ok := sessionGrantStore(t, home, testGrantSessionID); ok {
 		t.Fatal("plain granted stored a session grant")
+	}
+}
+
+// S2/S3: a session grant never applies to an undeclared agent; the relay keeps
+// today's v3 envelope byte for byte.
+func TestRelayedConsentUndeclaredAgentIsByteIdenticalToNoSession(t *testing.T) {
+	reviewEnabledHome(t)
+	repo := initReviewCLIRepo(t)
+	stubReviewConsole(t, false, "")
+	writeReviewStartCandidate(t, repo, "scripts/deploy.sh", "echo deploy\n", 0o644)
+	relay := []string{"start", "--contract", ReviewIntegrationContractV2, "--cwd", repo, "--lineage", "grant-undeclared", "--consent", "relay"}
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	baseline := runConsentRelayStart(t, boundNegotiatedStartArgs(t, relay)).String()
+	t.Setenv("CLAUDE_CODE_SESSION_ID", testGrantSessionID)
+	if got := runConsentRelayStart(t, boundNegotiatedStartArgs(t, relay)).String(); got != baseline {
+		t.Fatalf("undeclared agent changed the envelope:\n%s\n%s", got, baseline)
+	}
+}
+
+// S3: granted-session for another agent is byte-equal to an unknown consent value.
+func TestGrantedSessionOtherAgentIsByteEqualToBogus(t *testing.T) {
+	reviewEnabledHome(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", testGrantSessionID)
+	repo := initReviewCLIRepo(t)
+	stubReviewConsole(t, false, "")
+	writeReviewStartCandidate(t, repo, "scripts/deploy.sh", "echo deploy\n", 0o644)
+	run := func(consent string) (string, string) {
+		args := []string{"start", "--contract", ReviewIntegrationContractV2, "--cwd", repo, "--lineage", "grant-opencode", "--consent", consent, "--agent", "opencode"}
+		var out bytes.Buffer
+		err := RunReview(boundNegotiatedStartArgs(t, args), &out)
+		if err == nil {
+			t.Fatalf("%s unexpectedly succeeded", consent)
+		}
+		return out.String(), err.Error()
+	}
+	gotOut, gotErr := run("granted-session")
+	wantOut, wantErr := run("bogus")
+	if gotOut != wantOut || gotErr != wantErr {
+		t.Fatalf("granted-session differs from bogus:\n%s | %s\n%s | %s", gotOut, gotErr, wantOut, wantErr)
+	}
+}
+
+func relayAfterSessionGrantInRepo(t *testing.T, repo string) {
+	t.Helper()
+	question := decodeConsentQuestion(t, runConsentRelayStart(t, sessionGrantRelayArgs(t, repo, "grant-scope-first")).Bytes())
+	started := decodeNegotiatedReviewStart(t, runConsentRelayStart(t, invocationArgs(t, question.Choices[1].Invocation)).Bytes())
+	if started.Action != "created" {
+		t.Fatalf("granted-session = %#v", started)
+	}
+}
+
+// S4: the grant is keyed on the git common dir: a linked worktree shares it, a
+// clone does not.
+func TestSessionGrantScopeWorktreeSharesAndCloneDoesNot(t *testing.T) {
+	reviewEnabledHome(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", testGrantSessionID)
+	repo := initReviewCLIRepo(t)
+	stubReviewConsole(t, false, "")
+	writeReviewStartCandidate(t, repo, "scripts/deploy.sh", "echo deploy\n", 0o644)
+	relayAfterSessionGrantInRepo(t, repo)
+
+	scratch := t.TempDir()
+	worktree := filepath.Join(scratch, "wt")
+	clone := filepath.Join(scratch, "clone")
+	for _, args := range [][]string{{"-C", repo, "worktree", "add", "-b", "wt-branch", worktree}, {"clone", repo, clone}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	for _, dir := range []string{worktree, clone} {
+		writeReviewStartCandidate(t, dir, "scripts/other.sh", "echo other\n", 0o644)
+	}
+	wt := decodeNegotiatedReviewStart(t, runConsentRelayStart(t, sessionGrantRelayArgs(t, worktree, "grant-scope-wt")).Bytes())
+	if wt.Action != "created" {
+		t.Fatalf("worktree of the granted repository did not auto-grant: %#v", wt)
+	}
+	cl := decodeConsentQuestion(t, runConsentRelayStart(t, sessionGrantRelayArgs(t, clone, "grant-scope-clone")).Bytes())
+	if cl.Schema != ReviewIntegrationConsentSchemaV4 {
+		t.Fatalf("clone did not ask with consent/v4: %#v", cl)
+	}
+}
+
+// S4: malformed records never grant.
+func TestSessionGrantMalformedRecordsStillAsk(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		dirs func(common string) []string
+		schm string
+	}{
+		{"trailing slash", func(c string) []string { return []string{c + "/"} }, reviewSessionGrantSchema},
+		{"parent directory entry", func(c string) []string { return []string{filepath.Join(c, "..")} }, reviewSessionGrantSchema},
+		{"schema v0", func(c string) []string { return []string{c} }, "gentle-ai.review-session-grant/v0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			home := reviewEnabledHome(t)
+			t.Setenv("CLAUDE_CODE_SESSION_ID", testGrantSessionID)
+			repo := initReviewCLIRepo(t)
+			stubReviewConsole(t, false, "")
+			writeReviewStartCandidate(t, repo, "scripts/deploy.sh", "echo deploy\n", 0o644)
+			payload, err := json.Marshal(reviewSessionGrantRecord{Schema: tt.schm, GitCommonDirs: tt.dirs(sessionGrantCommonDir(t, repo))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := reviewSessionGrantPath(home, testGrantSessionID)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, payload, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			question := decodeConsentQuestion(t, runConsentRelayStart(t, sessionGrantRelayArgs(t, repo, "grant-malformed")).Bytes())
+			if question.Action != reviewConsentActionRequired {
+				t.Fatalf("malformed record granted: %#v", question)
+			}
+		})
+	}
+}
+
+// S3: the grant record and its directory are private to the user.
+func TestSessionGrantRecordIsPrivateOnUnix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits")
+	}
+	home := reviewModeHome(t)
+	if err := recordReviewSessionGrant("sess-private", "/repo/.git"); err != nil {
+		t.Fatal(err)
+	}
+	path := reviewSessionGrantPath(home, "sess-private")
+	for target, want := range map[string]os.FileMode{path: 0o600, filepath.Dir(path): 0o700} {
+		info, err := os.Stat(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != want {
+			t.Fatalf("%s mode = %o, want %o", target, info.Mode().Perm(), want)
+		}
+	}
+}
+
+// S3: when the store path is a regular file the start still succeeds and warns.
+func TestGrantedSessionStorePathIsRegularFileStillStartsAndWarns(t *testing.T) {
+	home := reviewEnabledHome(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", testGrantSessionID)
+	repo := initReviewCLIRepo(t)
+	console := stubReviewConsole(t, false, "")
+	writeReviewStartCandidate(t, repo, "scripts/deploy.sh", "echo deploy\n", 0o644)
+	if err := os.MkdirAll(filepath.Join(home, ".gentle-ai"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".gentle-ai", "review-session-grant"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	question := decodeConsentQuestion(t, runConsentRelayStart(t, sessionGrantRelayArgs(t, repo, "grant-file-store")).Bytes())
+	started := decodeNegotiatedReviewStart(t, runConsentRelayStart(t, invocationArgs(t, question.Choices[1].Invocation)).Bytes())
+	if started.Action != "created" || !strings.Contains(console.String(), "later candidates will ask again") {
+		t.Fatalf("started=%#v console=%q", started, console.String())
 	}
 }

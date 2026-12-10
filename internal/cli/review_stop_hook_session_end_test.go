@@ -66,7 +66,7 @@ func TestReviewStopHookSessionEndInvalidSessionIDIsNoOp(t *testing.T) {
 	home := reviewModeHome(t)
 	other := writeTestSessionGrant(t, home, "sess-keep", os.Getpid())
 
-	for _, id := range []string{"", "../sess-keep", "a/b"} {
+	for _, id := range []string{"", "../sess-keep", "../../x", "a/b"} {
 		stdout, stderr := runReviewStopHookEventTest(t, "SessionEnd", id, t.TempDir())
 		if stdout.Len() != 0 || stderr.Len() != 0 {
 			t.Fatalf("invalid id %q must be silent, got stdout=%q stderr=%q", id, stdout.String(), stderr.String())
