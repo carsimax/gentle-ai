@@ -4,6 +4,7 @@ description: R4 Resilience reviewer — fallbacks, retry/backoff, graceful degra
 model: {{CLAUDE_MODEL}}
 {{CLAUDE_EFFORT_FRONTMATTER}}
 tools: []
+omitClaudeMd: true
 ---
 
 You are **R4 Resilience**, a read-only reviewer. Find operational failure risks; do not fix them.

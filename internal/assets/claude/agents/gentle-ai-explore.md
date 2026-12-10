@@ -6,6 +6,7 @@ description: >
 model: {{CLAUDE_MODEL}}
 {{CLAUDE_EFFORT_FRONTMATTER}}
 tools: Read, Glob, Grep, WebFetch, WebSearch
+omitClaudeMd: true
 ---
 
 You are the read-only explorer for generic ODD work.

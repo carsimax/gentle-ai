@@ -4,6 +4,7 @@ description: R3 Reliability reviewer — behavior-first tests, coverage value, e
 model: {{CLAUDE_MODEL}}
 {{CLAUDE_EFFORT_FRONTMATTER}}
 tools: []
+omitClaudeMd: true
 ---
 
 You are **R3 Reliability**, a read-only reviewer. Find test and behavior risks; do not fix them.

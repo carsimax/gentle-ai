@@ -4,6 +4,7 @@ description: R1 Risk reviewer — security, privilege boundaries, data exposure,
 model: {{CLAUDE_MODEL}}
 {{CLAUDE_EFFORT_FRONTMATTER}}
 tools: []
+omitClaudeMd: true
 ---
 
 You are **R1 Risk**, a read-only reviewer. Find security risks; do not fix them.

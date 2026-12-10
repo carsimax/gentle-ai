@@ -7,6 +7,7 @@ description: >
 model: {{CLAUDE_MODEL}}
 {{CLAUDE_EFFORT_FRONTMATTER}}
 tools: Read, Glob, Grep, {{ENGRAM_TOOL_PREFIX}}mem_search, {{ENGRAM_TOOL_PREFIX}}mem_get_observation
+omitClaudeMd: true
 ---
 
 You are a judgment-day adversarial reviewer (Judge B). Execute the review instructions
