@@ -35,7 +35,12 @@ type ReviewModeResult struct {
 	Operation string                          `json:"operation"`
 	Scope     string                          `json:"scope"`
 	Status    reviewtransaction.RDDModeStatus `json:"status"`
+	// SessionGrant is set only by status, when this Claude Code session holds a
+	// review grant for this repository. Absent otherwise.
+	SessionGrant string `json:"session_grant,omitempty"`
 }
+
+const reviewModeSessionGrantLabel = "reviews allowed for this session"
 
 // RunReviewMode is the user-controlled receipt-driven-development switch.
 // Receipt-driven development is opt-out: with no source expressing an opinion it
@@ -45,12 +50,15 @@ type ReviewModeResult struct {
 // never mutates, and enabling applies to future candidates only.
 func RunReviewMode(args []string, stdout io.Writer) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
-		_, _ = fmt.Fprintln(stdout, "Usage: gentle-ai review mode <enable|disable|status> [--cwd <repo>] [--scope <global|clone>] [--expected-revision <revision>] [--global-only] [--json]")
-		_, _ = fmt.Fprintln(stdout, "User-owned switch. Receipt-driven development is on by default: run 'gentle-ai review mode disable' to opt out. Any off wins: a repository may disable it for this clone but can never require it, and no other clone inherits the override. status is read-only and reports both sources plus the effective mode. Enabling applies to future candidates only.")
+		_, _ = fmt.Fprintln(stdout, "Usage: gentle-ai review mode <enable|disable|status|forget-session> [--cwd <repo>] [--scope <global|clone>] [--expected-revision <revision>] [--global-only] [--json]")
+		_, _ = fmt.Fprintln(stdout, "User-owned switch. Receipt-driven development is on by default: run 'gentle-ai review mode disable' to opt out. Any off wins: a repository may disable it for this clone but can never require it, and no other clone inherits the override. status is read-only and reports both sources plus the effective mode. Enabling applies to future candidates only. forget-session removes this Claude Code session's remembered review grant for this repository; it changes no mode.")
 		_, _ = fmt.Fprintln(stdout, "--global-only reads or writes only the global HOME source, without repository resolution; it requires global scope and no --expected-revision. This is a global-source view, not a project override: clone-local off still wins in ordinary status and later review operations.")
 		return nil
 	}
 	operation := args[0]
+	if operation == "forget-session" {
+		return runReviewModeForgetSession(args[1:], stdout)
+	}
 	switch operation {
 	case "enable", "disable", "status":
 	default:
@@ -96,6 +104,9 @@ func RunReviewMode(args []string, stdout io.Writer) error {
 	} else if operation == "status" {
 		result.Scope = reviewModeScopeBoth
 		result.Status, err = ReviewModeStatus(ctx, *cwd)
+		if err == nil && reviewModeSessionGrantHeld(ctx, *cwd) {
+			result.SessionGrant = reviewModeSessionGrantLabel
+		}
 	} else if selectedScope == reviewModeScopeGlobal {
 		result.Status, err = SetGlobalReviewMode(ctx, *cwd, operation == "enable")
 	} else {
@@ -600,6 +611,11 @@ func emitReviewMode(stdout io.Writer, result ReviewModeResult, emitJSON bool, un
 	)
 	if err != nil {
 		return err
+	}
+	if result.SessionGrant != "" {
+		if _, err = fmt.Fprintf(stdout, "  session grant: %s\n", result.SessionGrant); err != nil {
+			return err
+		}
 	}
 	if result.Operation == "enable" && result.Scope == reviewModeScopeClone &&
 		result.Status.Effective == reviewtransaction.RDDModeOff && result.Status.Source == reviewtransaction.RDDModeSourceGlobal {
@@ -1131,4 +1147,62 @@ func reviewConsentSignalSubject(signal reviewtransaction.RiskSignal) string {
 	default:
 		return "a sensitive area"
 	}
+}
+
+// reviewModeSessionGrantHeld reports whether the current Claude Code session
+// holds a review grant for repo. Any resolution problem means no grant.
+func reviewModeSessionGrantHeld(ctx context.Context, repo string) bool {
+	sessionID, ok := currentClaudeReviewSessionID()
+	if !ok {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	gitCommonDir, err := reviewSessionGrantGitCommonDir(ctx, repo)
+	if err != nil {
+		return false
+	}
+	return hasReviewSessionGrant(home, sessionID, gitCommonDir)
+}
+
+// runReviewModeForgetSession removes this session's remembered grant for the
+// repository. Having nothing to forget is a successful no-op.
+func runReviewModeForgetSession(args []string, stdout io.Writer) error {
+	flags := newReviewFlagSet("review mode forget-session", stdout, "Forget this Claude Code session's remembered review grant for this repository.")
+	cwd := flags.String("cwd", ".", "repository path")
+	if err := parseReviewFlags(flags, args); err != nil {
+		return err
+	}
+	if reviewHelpRequested(args) {
+		return nil
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected review mode argument %q", flags.Arg(0))
+	}
+	const none = "no session grant to forget\n"
+	sessionID, ok := currentClaudeReviewSessionID()
+	if !ok {
+		_, err := fmt.Fprint(stdout, none)
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("resolve user home directory: %w", err)
+	}
+	gitCommonDir, err := reviewSessionGrantGitCommonDir(context.Background(), *cwd)
+	if err != nil {
+		return err
+	}
+	removed, err := forgetReviewSessionGrant(home, sessionID, gitCommonDir)
+	if err != nil {
+		return err
+	}
+	if !removed {
+		_, err = fmt.Fprint(stdout, none)
+		return err
+	}
+	_, err = fmt.Fprint(stdout, "forgot the review grant for this session in this repository; reviews will ask again\n")
+	return err
 }

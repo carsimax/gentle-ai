@@ -110,6 +110,7 @@ reported as decided by `default`:
 | Command | Effect |
 |---|---|
 | `gentle-ai review mode status --cwd <repo>` | Report the global source, clone-local source, deciding source, and effective mode without mutation. |
+| `gentle-ai review mode forget-session --cwd <repo>` | Forget this Claude Code session's remembered review grant for the repository (no-op when none). `status` shows `session grant: reviews allowed for this session` while one is held. |
 | `gentle-ai review mode enable --scope global --cwd <repo>` | Explicitly enable receipt-driven development globally for future candidates. |
 | `gentle-ai review mode disable --cwd <repo>` | Disable receipt-driven development globally. |
 | `gentle-ai review mode disable --scope clone --cwd <repo>` | Disable it only for this clone; no other clone inherits the override. |
