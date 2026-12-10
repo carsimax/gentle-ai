@@ -168,3 +168,35 @@ func TestOmitClaudeMdIsClaudeAgentsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// With CLAUDE.md skipped, the four agents that can read files are told to load
+// the repository conventions themselves; the tool-free review agents are not.
+func TestClaudeFileReadingAgentsReadProjectConventions(t *testing.T) {
+	home, adapter := installClaudeAgents(t, reviewassets.InstallOptions{})
+	dir := adapter.SubAgentsDir(home)
+	withInstruction := []string{"gentle-ai-explore.md", "gentle-ai-verify.md", "jd-judge-a.md", "jd-judge-b.md"}
+	isWith := map[string]bool{}
+	for _, name := range withInstruction {
+		isWith[name] = true
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(raw)
+		if !strings.Contains(body, "project conventions") || !strings.Contains(body, "`CLAUDE.md`") || !strings.Contains(body, "`AGENTS.md`") {
+			t.Errorf("%s lacks the project-conventions instruction naming CLAUDE.md and AGENTS.md", name)
+		}
+	}
+	for _, name := range omitClaudeMdAgents {
+		if isWith[name] {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "project conventions") || strings.Contains(string(raw), "CLAUDE.md") {
+			t.Errorf("%s is tool-free and must not carry the project-conventions instruction", name)
+		}
+	}
+}
