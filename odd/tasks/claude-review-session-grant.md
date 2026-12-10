@@ -20,13 +20,16 @@ Risk: item 2 (consent guard) and item 3 (consent envelope contract, capabilities
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S2, S3, S4, S7 | delegated (full-delegation mode) | done | see L3 |
-| T2 | S5, S7 | delegated (full-delegation mode; after T1) | pending | |
-| T3 | S6, S7 | delegated (full-delegation mode; after T1, parallel with T2/T4) | pending | |
-| T4 | S8 | delegated (full-delegation mode; after T1, parallel with T2/T3) | pending | |
+| T1 | S2, S3, S4, S7 | delegated (full-delegation mode) | done | ac767543d |
+| T2 | S5, S7 | delegated (full-delegation mode; after T1) | done | fd08ee21e |
+| T3 | S6, S7 | delegated (full-delegation mode; after T1, parallel with T2/T4) | done | ea31b0b28 |
+| T4 | S8 | delegated (full-delegation mode; after T1, parallel with T2/T3) | done | 3f6a7d68c |
 
 ## Log
 
 - **L1** (2026-12-09, user, verbatim): "en gentle-shell al una tercera opcion de recordar la decision de review que nosotros no tenemos" → "Que plan seria entonces" → "lo que dure la sesion" → "continua".
 - **L2** (2026-12-09, parent): Explorer map: v3 builder `review_consent_contract.go:214-257`, exactly-two check `consentenvelope/envelope.go:57-78`, consent parse `review_facade.go:2793`, relay/granted switch `review_mode.go:862-939`, capabilities `review_capabilities.go:259-283`, stop hook `review_stop_hook.go:37,133-140,326-379`, Claude hooks `agenthooks/claude.go:47-56` (no SessionEnd yet), status `review_mode.go:577-627`. Decision: new `consent/v4` instead of widening v3, because v3's schema pins two choices and other runtimes (gentle-shell/Pi) consume it.
 - **L3** (2026-12-10, writer T1 + parent): consent/v4 + `granted-session` + relay auto-grant + store (`internal/cli/review_session_grant.go`) + capability `consent_session_grant` (v2 only; v2.3 enum, v2.6 optional maxItems 19→20). `testenv.Isolate()` unsets `CLAUDE_CODE_SESSION_ID`/`CLAUDE_PID` so the suite is deterministic under Claude Code. RED: 7 new tests failed/panicked before implementation; GREEN focused set passes. Differential vs e03296fd8: v3 envelope byte-identical for opencode/codex/undeclared agents and claude-code without or with invalid session id. Full `go test -timeout 60m ./internal/cli/... ./internal/consentenvelope/... ./internal/testenv/...` without env unset: only `TestReviewCapabilitiesAdvertiseStartRequestContextAndEscalation/v2.6` failed (historical lists lacked the new feature), fixed and re-run green by parent. Known base failure: reviewassets `TestOwnershipReuseRejectsLedgerWithoutMutation` (Go error wording). Risk: items 2, 3.
+- **L4** (2026-12-10, parent): T1 native review (risk, reliability; escalated item 2) granted by user, approved and acknowledged (lineage review-6e81ea1eadab748b, burned). Advisories (non-blocking): R1-001 grant record written 0644/0755 (exposes granted repo paths to other local users); R3-001 read-modify-write without lock (concurrent grants may drop one entry; asks again, not unsafe). Run in clean worktree because parallel writers left untracked files.
+- **L5** (2026-12-10): T3 (status `session grant:` line + `session_grant` JSON + `review mode forget-session`, docs/trigger-rules.md) and T4 (Claude orchestrator.md consent v4 bullet; Claude baseline line only) committed; native review of ac767543d..3f6a7d68c (readability, reliability) granted, approved, acknowledged (lineage review-fb7e687b164e42e5). Advisories: R2-001/R3-002 leftover `_ = home` and weak other-repo assertion in review_mode_session_grant_test.go; R2-002 duplicated grant resolution in review_mode.go; R2-003 dense orchestrator bullet; R3-001 forget-session errors on non-repo cwd (untested). T4 baseline line generated on darwin by bypassing the Linux-only skip: confirm on Linux CI.
+- **L6** (2026-12-10): T2 SessionEnd hook + stop-hook SessionEnd/SessionStart prune + `claude_hooks_scope_test.go` count 2→3; agenthooks, uninstall, filtered cli tests green. Assess: medium, under_budget (not auto-reviewed; boundary pending at 3f6a7d68c).
