@@ -2092,3 +2092,23 @@ func resolvedAgentContract(t *testing.T, path string) string {
 	}
 	return strings.ReplaceAll(body, "{{GENTLE_AI_VERIFY_METHOD}}", MustRead("skills/_shared/verify-method.md"))
 }
+
+func TestClaudeOrchestratorRelaysConsentV4Choices(t *testing.T) {
+	content := MustRead("claude/orchestrator.md")
+	for _, required := range []string{
+		"`gentle-ai.review-integration.consent/v4`",
+		"`granted-session`",
+		"all three choices",
+		"`AskUserQuestion`",
+	} {
+		if !strings.Contains(content, required) {
+			t.Errorf("Claude orchestrator missing consent/v4 relay text %q", required)
+		}
+	}
+	// Other runtimes keep their guidance: the v4 envelope is Claude-only.
+	for _, path := range []string{"codex/orchestrator.md", "opencode/orchestrator.md", "gemini/orchestrator.md"} {
+		if strings.Contains(MustRead(path), "consent/v4") {
+			t.Errorf("%s must not mention consent/v4", path)
+		}
+	}
+}
