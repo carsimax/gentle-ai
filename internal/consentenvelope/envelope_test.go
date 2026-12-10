@@ -49,3 +49,22 @@ func TestValidateCompleteness(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateCompletenessAnswersEnforcesTheClosedOrderedSet(t *testing.T) {
+	core := validCore()
+	core.Choices = []Choice{
+		{Answer: "granted", Label: "Grant", Effect: "Grants once.", Invocation: "gentle-ai example --consent granted"},
+		{Answer: "granted-session", Label: "Grant session", Effect: "Grants the session.", Invocation: "gentle-ai example --consent granted-session"},
+		{Answer: "declined", Label: "Decline", Effect: "Stays blocked.", Invocation: "gentle-ai example --consent declined"},
+	}
+	if err := core.ValidateCompletenessAnswers("granted", "granted-session", "declined"); err != nil {
+		t.Fatalf("three-choice envelope: %v", err)
+	}
+	if err := core.ValidateCompleteness("granted", "declined"); err == nil {
+		t.Fatal("the two-choice contract accepted three choices")
+	}
+	core.Choices[1], core.Choices[2] = core.Choices[2], core.Choices[1]
+	if err := core.ValidateCompletenessAnswers("granted", "granted-session", "declined"); err == nil {
+		t.Fatal("accepted a reordered choice set")
+	}
+}

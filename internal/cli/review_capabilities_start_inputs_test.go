@@ -79,7 +79,8 @@ func TestReviewCapabilitiesAdvertiseStartRequestContextAndEscalation(t *testing.
 			current := features["optional"].([]any)
 			// Released binaries advertise the same contract version without
 			// the STATUS preflight (A3, with the two START inputs) or without
-			// any of the three. Both historical advertisements remain valid.
+			// any of the three. Both historical advertisements remain valid, and
+			// none of them advertised consent_session_grant.
 			wantHistoricalCount := 13
 			if tt.contract == ReviewIntegrationContractV2 {
 				wantHistoricalCount = 15
@@ -88,9 +89,9 @@ func TestReviewCapabilitiesAdvertiseStartRequestContextAndEscalation(t *testing.
 				removed []string
 				count   int
 			}{
-				{removed: []string{"start_lens_selection"}, count: wantHistoricalCount + 3},
-				{removed: []string{"start_lens_selection", "start_options_preflight"}, count: wantHistoricalCount + 2},
-				{removed: []string{"start_lens_selection", "start_options_preflight", "start_request_context", "start_agent_escalation"}, count: wantHistoricalCount},
+				{removed: []string{"consent_session_grant", "start_lens_selection"}, count: wantHistoricalCount + 3},
+				{removed: []string{"consent_session_grant", "start_lens_selection", "start_options_preflight"}, count: wantHistoricalCount + 2},
+				{removed: []string{"consent_session_grant", "start_lens_selection", "start_options_preflight", "start_request_context", "start_agent_escalation"}, count: wantHistoricalCount},
 			} {
 				features["optional"] = slices.DeleteFunc(slices.Clone(current), func(feature any) bool {
 					return slices.Contains(historical.removed, feature.(map[string]any)["name"].(string))

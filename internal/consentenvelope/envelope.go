@@ -55,13 +55,23 @@ type Core struct {
 // grant and decline tokens in that order, and every choice is answerable and
 // runnable. Identity validation stays with each consumer.
 func (core Core) ValidateCompleteness(grantedAnswer, declinedAnswer string) error {
+	return core.ValidateCompletenessAnswers(grantedAnswer, declinedAnswer)
+}
+
+// ValidateCompletenessAnswers is ValidateCompleteness for an envelope whose
+// closed choice set is the given answer tokens, in that exact order (consent/v4
+// offers granted, granted-session, declined). Every other rule is identical.
+func (core Core) ValidateCompletenessAnswers(answers ...string) error {
 	if core.Headline == "" || core.Reason == "" || core.Value == "" || core.Evidence == nil {
 		return errors.New("consent question must state why input is required") // refusal:by-design world-action: the envelope is built and validated by its producer; the exit is a code fix, not a command
 	}
-	if len(core.Choices) != 2 ||
-		core.Choices[0].Answer != grantedAnswer ||
-		core.Choices[1].Answer != declinedAnswer {
+	if len(core.Choices) != len(answers) {
 		return errors.New("consent question requires exactly the granted and declined choices") // refusal:by-design world-action: the envelope is built and validated by its producer; the exit is a code fix, not a command
+	}
+	for index, answer := range answers {
+		if core.Choices[index].Answer != answer {
+			return errors.New("consent question requires exactly the granted and declined choices") // refusal:by-design world-action: the envelope is built and validated by its producer; the exit is a code fix, not a command
+		}
 	}
 	for _, choice := range core.Choices {
 		if choice.Label == "" || choice.Effect == "" {

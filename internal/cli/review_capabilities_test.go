@@ -802,3 +802,25 @@ func TestReviewIntegrationDocumentationMatchesPublishedArtifactInventory(t *test
 		}
 	}
 }
+
+// consent_session_grant is advertised by v2 capabilities only: v1 stays on its
+// exact historical feature surface.
+func TestReviewCapabilitiesAdvertiseConsentSessionGrantOnV2Only(t *testing.T) {
+	want := ReviewCapabilityFeature{Name: "consent_session_grant", Supported: true, Requires: []string{"compact_v2_authority"}}
+	for _, tt := range []struct {
+		contract string
+		present  bool
+	}{{ReviewIntegrationContractV2, true}, {ReviewIntegrationContractV1, false}} {
+		var output bytes.Buffer
+		if err := RunReview([]string{"capabilities", "--contract", tt.contract}, &output); err != nil {
+			t.Fatal(err)
+		}
+		var got ReviewCapabilitiesResult
+		if err := json.Unmarshal(output.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if has := slices.ContainsFunc(got.Features.Optional, func(feature ReviewCapabilityFeature) bool { return reflect.DeepEqual(feature, want) }); has != tt.present {
+			t.Fatalf("%s consent_session_grant advertised = %v, want %v", tt.contract, has, tt.present)
+		}
+	}
+}

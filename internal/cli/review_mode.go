@@ -657,6 +657,10 @@ const (
 	// runnable follow-up invocations the consent question names.
 	reviewConsentModeGranted  reviewStartConsentMode = "granted"
 	reviewConsentModeDeclined reviewStartConsentMode = "declined"
+	// reviewConsentModeGrantedSession is the Claude Code answer that grants
+	// this candidate exactly like granted and then remembers the grant for the
+	// rest of the session in this repository (consent/v4).
+	reviewConsentModeGrantedSession reviewStartConsentMode = reviewStartConsentMode(reviewSessionGrantAnswer)
 )
 
 // errReviewConsentQuestionRequired signals internally that a relay-declared
@@ -848,7 +852,7 @@ func authorizeReviewStart(
 	if err != nil {
 		return reviewtransaction.CompactAtomicStartRequest{}, err
 	}
-	if err := authorizeReviewStartConsent(ctx, repo, assessment, consent, negotiated); err != nil {
+	if err := authorizeReviewStartConsent(ctx, repo, assessment, consent, negotiated, runtimeAgent); err != nil {
 		return reviewtransaction.CompactAtomicStartRequest{}, err
 	}
 	return request, nil
@@ -859,17 +863,22 @@ func authorizeReviewStart(
 // declined apply only to the exact frozen candidate and never touch the legacy
 // clone-wide latch. An undeclared plain START keeps the one-time console
 // behavior; an undeclared negotiated START authorizes silently (see below).
-func authorizeReviewStartConsent(ctx context.Context, repo string, assessment reviewtransaction.RiskAssessment, consent reviewStartConsentMode, negotiated bool) error {
+func authorizeReviewStartConsent(ctx context.Context, repo string, assessment reviewtransaction.RiskAssessment, consent reviewStartConsentMode, negotiated bool, runtimeAgent string) error {
 	if assessment.Level == reviewtransaction.RiskLow {
 		return nil
 	}
 	switch consent {
 	case reviewConsentModeRelay:
+		// A Claude Code session that already chose "don't ask again this
+		// session" for this repository proceeds as granted, with no envelope.
+		if reviewSessionGrantAllows(ctx, repo, runtimeAgent) {
+			return nil
+		}
 		// The caller declared it can relay a blocking question, so the typed
 		// envelope is the question. Candidate-scoped consent must not be
 		// suppressed by the legacy clone-wide console latch.
 		return errReviewConsentQuestionRequired
-	case reviewConsentModeGranted:
+	case reviewConsentModeGranted, reviewConsentModeGrantedSession:
 		// The exact target binding was revalidated before this call. Authorize
 		// only that candidate; later candidates must receive their own question.
 		return nil

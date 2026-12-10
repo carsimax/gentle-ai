@@ -14,6 +14,7 @@ import "os"
 //   - GENTLE_AI_HOME, GENTLE_AI_PI_CONFIG_DIR, GENTLE_AI_ENGRAM_BIN (isolated
 //     installs: a bundled Gentle Shell exports them to its agent, so a test run
 //     from there would otherwise write into that real prefix)
+//   - CLAUDE_CODE_SESSION_ID, CLAUDE_PID (review session grant identity)
 //
 // Inherited overrides can redirect tests into external configuration instead
 // of their own temp home. Tests that mock HOME can satisfy OpenCode's
@@ -27,6 +28,11 @@ var overrideEnvVars = []string{
 	"GENTLE_AI_HOME",
 	"GENTLE_AI_PI_CONFIG_DIR",
 	"GENTLE_AI_ENGRAM_BIN",
+	// Claude Code exports its session identity to child processes; the review
+	// session grant (consent/v4) keys on it, so a test run from inside Claude
+	// Code would otherwise change the consent envelope under test.
+	"CLAUDE_CODE_SESSION_ID",
+	"CLAUDE_PID",
 }
 
 // Isolate unsets every known agent runtime-dir override environment
