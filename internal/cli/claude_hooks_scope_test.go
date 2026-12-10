@@ -53,7 +53,7 @@ func TestInstallClaudeHooksRollbackWithoutPersona(t *testing.T) {
 					}
 					plan := priorPlan(rt)
 					plan.Apply = append(plan.Apply, claudeHooksRollbackFailureStep{run: func() error {
-						observed = strings.Count(readTextFile(t, settings), "gentle-ai review stop-hook --agent claude-code") == 2
+						observed = strings.Count(readTextFile(t, settings), "gentle-ai review stop-hook --agent claude-code") == 3
 						return failure
 					}})
 					return plan
