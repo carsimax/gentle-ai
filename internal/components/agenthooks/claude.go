@@ -50,6 +50,7 @@ func InstallRetainedClaudeHooks(homeDir string, adapter agents.Adapter) (Result,
 		async                 bool
 	}{
 		{"Stop", "", command, 60, false},
+		{"SessionEnd", "", command, 30, false},
 		{"SessionStart", "startup|resume|clear|compact", command, 30, false},
 		{"SubagentStop", "", "gentle-ai telemetry runtime claude --json", 5, true},
 		{"Stop", "", "gentle-ai telemetry runtime claude --json", 5, true},

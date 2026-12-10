@@ -95,7 +95,7 @@ func RunReviewStopHook(args []string, stdout io.Writer) error {
 // JSON reminder object a Stop event may print.
 func runReviewStopHook(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	flags := newReviewFlagSet("review stop-hook", stderr,
-		"Read one Claude Code hook payload from stdin (SessionStart or Stop). On SessionStart, record the repository's current unreviewed-candidate identity as this session's baseline, with no output. On Stop, when receipt-driven development is enabled and the repository holds a candidate the session did not start with, print one reminder that routes the agent through the selectorless STATUS preflight before it reports completion. Every other case -- including an unrecognized hook_event_name -- is silent, and this command never runs review start itself.")
+		"Read one Claude Code hook payload from stdin (SessionStart, SessionEnd or Stop). On SessionEnd, delete the session's remembered review-consent grant, with no output. On SessionStart, prune grants of other sessions that are gone, then record the repository's current unreviewed-candidate identity as this session's baseline, with no output. On Stop, when receipt-driven development is enabled and the repository holds a candidate the session did not start with, print one reminder that routes the agent through the selectorless STATUS preflight before it reports completion. Every other case -- including an unrecognized hook_event_name -- is silent, and this command never runs review start itself.")
 	agent := flags.String("agent", "", "required; generated active runtime identity (only claude-code is accepted today)")
 	cwdOverride := flags.String("cwd", "", "optional; overrides the hook payload's cwd")
 	if err := parseReviewFlags(flags, args); err != nil {
@@ -132,11 +132,32 @@ func runReviewStopHook(args []string, stdin io.Reader, stdout, stderr io.Writer)
 
 	switch payload.HookEventName {
 	case "SessionStart":
+		reviewStopHookPruneSessionGrants(payload.SessionID)
 		return runReviewStopHookSessionStart(ctx, payload.SessionID, repo, runtimeAgent)
+	case "SessionEnd":
+		reviewStopHookRemoveSessionGrant(payload.SessionID)
+		return nil
 	case "Stop":
 		return runReviewStopHookStop(ctx, payload, repo, runtimeAgent, stdout)
 	default:
 		return nil
+	}
+}
+
+// reviewStopHookPruneSessionGrants drops the session grants of other Claude
+// Code sessions that are gone, keeping keepSessionID's. It is a best-effort
+// no-op on any failure: the hook never reports or blocks on cleanup.
+func reviewStopHookPruneSessionGrants(keepSessionID string) {
+	if home, err := os.UserHomeDir(); err == nil {
+		_ = pruneReviewSessionGrants(home, keepSessionID)
+	}
+}
+
+// reviewStopHookRemoveSessionGrant deletes the ending session's grant record,
+// silently, so the grant lasts exactly as long as the session.
+func reviewStopHookRemoveSessionGrant(sessionID string) {
+	if home, err := os.UserHomeDir(); err == nil {
+		_ = removeReviewSessionGrant(home, sessionID)
 	}
 }
 
