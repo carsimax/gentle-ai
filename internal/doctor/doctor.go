@@ -12,6 +12,7 @@ const (
 	CheckEngramReachable       CheckID = "engram:reachable"
 	CheckDiskSpace             CheckID = "disk:space"
 	CheckOpenCodeProfile       CheckID = "opencode:managed_profile"
+	CheckClaudeReviewContract  CheckID = "claude:review_contract"
 )
 
 // ToolCheckID returns the stable check identifier for a tool binary.

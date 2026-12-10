@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/gentleman-programming/gentle-ai/v5/internal/agents"
+	"github.com/gentleman-programming/gentle-ai/v5/internal/components/agentguidance"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/engram"
+	"github.com/gentleman-programming/gentle-ai/v5/internal/components/reviewassets"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/doctor"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/model"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/opencode"
@@ -131,6 +133,12 @@ func RunDoctor(ctx context.Context, w io.Writer) error {
 		}})
 	}
 	for _, agent := range installedAgents {
+		if agent == string(model.AgentClaudeCode) {
+			checks = append(checks, doctor.Check{ID: doctor.CheckClaudeReviewContract, Run: func(context.Context) doctor.Result { return checkClaudeReviewContract(homeDir) }})
+			break
+		}
+	}
+	for _, agent := range installedAgents {
 		if agent == string(model.AgentPi) {
 			checks = append(checks, doctor.Check{ID: "pi:mcp", Run: func(context.Context) doctor.Result { return checkPiMCP(homeDir) }})
 			break
@@ -140,6 +148,55 @@ func RunDoctor(ctx context.Context, w io.Writer) error {
 
 	renderDoctorReport(w, report)
 	return nil
+}
+
+// claudeReviewContractPointer is the reference the Claude Code orchestrator
+// carries to the review execution contract file.
+const claudeReviewContractPointer = agentguidance.ClaudeReviewContractFile
+
+// checkClaudeReviewContract warns when the Claude Code orchestrator points at
+// the on-demand review execution contract but the file is missing or stale.
+func checkClaudeReviewContract(homeDir string) CheckResult {
+	const id = doctor.CheckClaudeReviewContract
+	adapter, err := agents.NewAdapter(model.AgentClaudeCode)
+	if err != nil {
+		return CheckResult{Name: id, Status: CheckStatusWarn, Detail: fmt.Sprintf("Claude Code adapter unavailable: %v", err)}
+	}
+	path := reviewassets.ReviewExecutionContractPath(homeDir, adapter)
+	if path == "" {
+		return CheckResult{Name: id, Status: CheckStatusPass, Detail: "skipped: Claude Code keeps no review contract file"}
+	}
+	prompt, err := os.ReadFile(adapter.SystemPromptFile(homeDir))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return CheckResult{Name: id, Status: CheckStatusPass, Detail: "skipped: CLAUDE.md does not reference the review execution contract"}
+	case err != nil:
+		return CheckResult{Name: id, Status: CheckStatusWarn, Detail: fmt.Sprintf("could not read CLAUDE.md: %v", err)}
+	}
+	if !strings.Contains(string(prompt), claudeReviewContractPointer) {
+		return CheckResult{Name: id, Status: CheckStatusPass, Detail: "skipped: CLAUDE.md does not reference the review execution contract"}
+	}
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return CheckResult{Name: id, Status: CheckStatusWarn, Detail: fmt.Sprintf("review execution contract is missing at %s — %s", path, doctorAssetSyncRemediation())}
+	case err != nil:
+		return CheckResult{Name: id, Status: CheckStatusWarn, Detail: fmt.Sprintf("could not inspect review execution contract at %s: %v", path, err)}
+	case !info.Mode().IsRegular():
+		return CheckResult{Name: id, Status: CheckStatusWarn, Detail: fmt.Sprintf("review execution contract at %s is not a regular file — %s", path, doctorAssetSyncRemediation())}
+	}
+	current, err := os.ReadFile(path)
+	if err != nil {
+		return CheckResult{Name: id, Status: CheckStatusWarn, Detail: fmt.Sprintf("could not read review execution contract at %s: %v", path, err)}
+	}
+	want, err := reviewassets.ReviewExecutionContractFor(model.AgentClaudeCode)
+	if err != nil {
+		return CheckResult{Name: id, Status: CheckStatusWarn, Detail: fmt.Sprintf("could not render expected review execution contract: %v", err)}
+	}
+	if string(current) != want {
+		return CheckResult{Name: id, Status: CheckStatusWarn, Detail: fmt.Sprintf("review execution contract at %s is out of date — %s", path, doctorAssetSyncRemediation())}
+	}
+	return CheckResult{Name: id, Status: CheckStatusPass, Detail: fmt.Sprintf("review execution contract is current at %s", path)}
 }
 
 // checkOpenCodeProfile reports whether a new POSIX login shell runs the
