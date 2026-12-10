@@ -17,7 +17,7 @@ Risk: item 3 (mirrored prompt/contract consumed by the Claude orchestrator and r
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1-S5 | delegated (full-delegation mode) | done (pending verifier) | f0d5a7d2d |
+| T1 | S1-S5 | delegated (full-delegation mode) | done | f0d5a7d2d, 4ef97387d |
 
 ## Log
 
@@ -26,3 +26,4 @@ Risk: item 3 (mirrored prompt/contract consumed by the Claude orchestrator and r
 - **L3** Research: CLAUDE.md 92,615 bytes / 609 lines, loaded every request and inherited by every subagent (none sets `omitClaudeMd`). Correction: the review contract is 18,426 bytes (baseline `contractBytes`), not ~30 KB.
 - **L4** Map: render branch `internal/components/agentguidance/orchestrator.go:233-241` (`replaceSectionBody` with `reviewExecutionHeading`), module path `orchestrator_modules.go`; contract source `internal/components/reviewassets/contract.go:37-62`; `_shared` injector `internal/components/skills/support.go:53-72,186` does plain runtime-ID substitution only, so the Claude-specific contract (transport swap + concurrent group) needs its own writer. Tests pinning the section: `rdd_gating_test.go:87-128`, `orchestrator_test.go:270-284`, `orchestrator_install_test.go:203-232`, baseline/budget `orchestrator_module_baseline_test.go`, `orchestrator_module_budget_test.go`, `uninstall/claude_module_uninstall_test.go`.
 - **L5** T1 (f0d5a7d2d): Claude pointer + `reviewassets.InstallReviewExecutionContract` writing `<skills>/_shared/review-execution-contract.md` (install, sync snapshot/refresh, skills uninstall). `RenderOrchestrator(claude-code)` 50,250 → 33,458 bytes (-16,792); baseline monolith 82,164 → 65,372. RED/GREEN observed by worker. Checks: targeted packages ok; gofmtcheck ok; build ok; `go test -timeout 40m ./...` 88 ok, failures pre-existing on base (`reviewassets TestOwnershipReuseRejectsLedgerWithoutMutation/hash_number`, `internal/update TestReleaseSecurityScriptsAreSyntacticallyValidAndFailClosed`, `TestCanonicalReleasePublicKeysControlRealLinkerBuild`). Decision: overwrite semantics (no ownership-ledger entry), same as other `_shared` references; ledger extension would break downgrade. Known gap: workspace-scope install path not removed by uninstall (home only), same as native agents.
+- **L6** Independent verifier: S1-S4 PASS, S5 partial (installed-size figure from Linux-gated baseline; render drop 50,250 → 33,458 observed). Differential probe vs base: only claude-code rows differ across 18 agents. Regression probes added as tests in 4ef97387d (non-entry headings absent; `_shared` blocked by a file; sync recreates deleted file). Hash-pin probe for other runtimes declined: duplicates the Linux baseline.
